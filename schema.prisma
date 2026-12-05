@@ -12,6 +12,7 @@ enum BookingStatus {
   CHECKED_IN
   COMPLETED
   CANCELLED
+  NO_SHOW
 }
 
 enum BookingSource {
@@ -66,6 +67,8 @@ model CafeSettings {
   openDays       String   @default("0,1,2,3,4,5,6")
   slotMinutes    Int      @default(60)
   capacity       Int      @default(32)
+  // How many minutes before the booked start a guest may be checked in (T-11).
+  checkInEarlyMinutes Int @default(30)
   updatedAt      DateTime @updatedAt
 }
 

@@ -61,14 +61,29 @@ if (env.PLAYBOX_SEED_USERS === "true") {
     expectOne("concurrent check-outs of one visit", await Promise.all(Array.from({ length: 6 }, () => call("check-out-guest", { visitId: walkIn.id }))));
     expectOne("concurrent payments of one visit", await Promise.all(Array.from({ length: 6 }, () => call("mark-visit-paid", { visitId: walkIn.id }))));
   }
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(new Date());
-  const slots = await call("get-available-slots", { date: today, partySize: 1, serviceId: "default-pc", units: 1 });
-  const lastSlot = slots.body.json.slots.at(-1);
-  if (!lastSlot) console.log("SKIP: double check-in race, no slot left today");
-  else {
-    const booking = (await call("create-phone-booking", { name: "Race check-in", phone: "01700000999", date: today, startTime: lastSlot.startTime, partySize: 1, serviceId: "default-pc", units: 1 })).body.json;
-    const visit = expectOne("concurrent check-ins of one booking", await Promise.all(Array.from({ length: 6 }, () => call("check-in-guest", { bookingId: booking.id }))));
-    if (visit) { await call("check-out-guest", { visitId: visit.id }); await call("mark-visit-paid", { visitId: visit.id }); }
+  // A booking can only be checked in on its day, shortly before it starts (T-11). Temporarily open the cafe
+  // all day with a wide check-in window (as admin), book the next slot, race the check-ins, then restore.
+  const adminLogin = await fetch(`${API}/auth/email/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: env.PLAYBOX_SEED_ADMIN_EMAIL, password: env.PLAYBOX_SEED_ADMIN_PASSWORD }) });
+  const adminSession = (await adminLogin.json()).sessionId;
+  const staffSession = session;
+  session = adminSession;
+  const original = (await call("get-admin-overview", null)).body.json.settings;
+  try {
+    await call("update-cafe-settings", { ...original, openingTime: "00:00", closingTime: "23:45", checkInEarlyMinutes: 240 });
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: original.timeZone }).format(new Date());
+    const slots = await call("get-available-slots", { date: today, partySize: 1, serviceId: "default-pc", units: 1 });
+    const nextSlot = slots.body.json.slots[0];
+    session = staffSession;
+    if (!nextSlot) console.log("SKIP: double check-in race, no slot left today");
+    else {
+      const booking = (await call("create-phone-booking", { name: "Race check-in", phone: "01700000999", date: today, startTime: nextSlot.startTime, partySize: 1, serviceId: "default-pc", units: 1 })).body.json;
+      const visit = expectOne("concurrent check-ins of one booking", await Promise.all(Array.from({ length: 6 }, () => call("check-in-guest", { bookingId: booking.id }))));
+      if (visit) { await call("check-out-guest", { visitId: visit.id }); await call("mark-visit-paid", { visitId: visit.id }); }
+    }
+  } finally {
+    session = adminSession;
+    await call("update-cafe-settings", original);
+    session = staffSession;
   }
 }
 process.exit(failed ? 1 : 0);

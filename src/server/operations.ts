@@ -21,6 +21,7 @@ const DEFAULT_SETTINGS = {
   openDays: "0,1,2,3,4,5,6",
   slotMinutes: 60,
   capacity: 32,
+  checkInEarlyMinutes: 30,
 };
 
 const DEFAULT_SNACKS = [
@@ -353,7 +354,8 @@ export const getAdminOverview = async (_args: unknown, context: any) => {
   weekStart.setUTCDate(weekStart.getUTCDate() - 6);
   const [bookings, visits, savedSnacks, savedServices, floorVisits, unpaidBills] = await Promise.all([
     context.entities.Booking.findMany({
-      where: { bookingDay: { gte: today }, status: { not: "CANCELLED" } },
+      // Upcoming bookings, plus last week's still-CONFIRMED ones so staff can check them in or mark no-shows.
+      where: { OR: [{ bookingDay: { gte: today }, status: { notIn: ["CANCELLED", "NO_SHOW"] } }, { bookingDay: { gte: weekStart, lt: today }, status: "CONFIRMED" }] },
       orderBy: [{ bookingDay: "asc" }, { startTime: "asc" }],
       take: 100,
       include: { visit: true },
@@ -457,6 +459,17 @@ export const checkInGuest = async (args: any, context: any) => {
       const booking = await entities.Booking.findUnique({ where: { id: bookingId }, include: { visit: true } });
       if (!booking || booking.status === "CANCELLED") throw new HttpError(404, "Booking not found or cancelled.");
       if (booking.visit) throw new HttpError(409, "This booking already has a check-in record.");
+      if (booking.status === "NO_SHOW") throw new HttpError(409, "This booking was marked as a no-show. Seat the guest as a walk-in instead.");
+      // Only on the booking day, from checkInEarlyMinutes before the start (Q15, F-10).
+      const bookingKey = dayLabel(booking.bookingDay);
+      if (bookingKey !== todayKey) {
+        throw new HttpError(409, bookingKey > todayKey ? `This booking is for ${bookingKey}. Check it in on the day.` : `This booking was for ${bookingKey}. Mark it as a no-show and seat the guest as a walk-in.`);
+      }
+      const early = Number(settings.checkInEarlyMinutes ?? 30);
+      const opensAt = clockToMinutes(booking.startTime) - early;
+      if (clockMinutesInZone(new Date(), settings.timeZone) < opensAt) {
+        throw new HttpError(409, `Check-in for this booking opens at ${toClock(Math.max(0, opensAt))}${early ? ` (${early} minutes before ${booking.startTime})` : ""}.`);
+      }
       const visit = await entities.Visit.create({
         data: {
           serviceId: booking.serviceId,
@@ -572,6 +585,7 @@ export const updateCafeSettings = async (args: any, context: any) => {
   const closingTime = String(args.closingTime ?? "");
   const slotMinutes = Number(args.slotMinutes);
   const capacity = Number(args.capacity);
+  const checkInEarlyMinutes = Number(args.checkInEarlyMinutes ?? DEFAULT_SETTINGS.checkInEarlyMinutes);
   const openDays = String(args.openDays ?? "");
   const content = {
     brandName: String(args.brandName ?? "PLAYBOX").trim().slice(0, 40) || "PLAYBOX",
@@ -594,6 +608,9 @@ export const updateCafeSettings = async (args: any, context: any) => {
   if (![30, 60, 90, 120].includes(slotMinutes) || !Number.isInteger(capacity) || capacity < 1 || capacity > 500 || !/^[0-6](,[0-6])*$/.test(openDays)) {
     throw new HttpError(400, "Check slot length, player capacity, and open days.");
   }
+  if (!Number.isInteger(checkInEarlyMinutes) || checkInEarlyMinutes < 0 || checkInEarlyMinutes > 240) {
+    throw new HttpError(400, "Early check-in must be between 0 and 240 minutes.");
+  }
   if (!content.heroTitleLine1 || !content.heroTitleLine2 || !content.heroBody || !content.heroImageUrl || !/^https:\/\//.test(content.heroImageUrl)) {
     throw new HttpError(400, "Add both headline lines, supporting copy, and a valid HTTPS image URL.");
   }
@@ -602,7 +619,7 @@ export const updateCafeSettings = async (args: any, context: any) => {
   } catch {
     throw new HttpError(400, "Enter a valid IANA timezone, such as Asia/Dhaka.");
   }
-  const next = { ...content, openingTime, closingTime, slotMinutes, capacity, openDays, phone, currency };
+  const next = { ...content, openingTime, closingTime, slotMinutes, capacity, openDays, phone, currency, checkInEarlyMinutes };
   const before = await context.entities.CafeSettings.findUnique({ where: { id: "default" } });
   const changes = changedFields(before ?? DEFAULT_SETTINGS, next);
   const saved = await context.entities.CafeSettings.upsert({
@@ -674,10 +691,24 @@ export const updateBookingStatus = async (args: any, context: any) => {
   requireStaff(context);
   const id = String(args.bookingId ?? "");
   const status = String(args.status ?? "");
-  if (!["CONFIRMED", "CANCELLED"].includes(status)) throw new HttpError(400, "Choose a valid booking status.");
+  if (!["CONFIRMED", "CANCELLED", "NO_SHOW"].includes(status)) throw new HttpError(400, "Choose a valid booking status.");
   const booking = await context.entities.Booking.findUnique({ where: { id }, include: { visit: true } });
   if (!booking || booking.visit) throw new HttpError(404, "This booking can no longer be changed.");
-  if (status === "CONFIRMED" && booking.status === "CANCELLED") {
+  if (status === "NO_SHOW") {
+    // Only a confirmed booking whose start time has passed can be a no-show; it frees the units (F-10).
+    if (booking.status !== "CONFIRMED") throw new HttpError(409, "Only confirmed bookings can be marked as no-shows.");
+    const settings = await getSettings(context);
+    const now = new Date();
+    const todayKey = dateKeyInZone(now, settings.timeZone);
+    const bookingKey = dayLabel(booking.bookingDay);
+    if (bookingKey > todayKey || (bookingKey === todayKey && clockToMinutes(booking.startTime) > clockMinutesInZone(now, settings.timeZone))) {
+      throw new HttpError(409, "A booking can be marked as a no-show only after its start time.");
+    }
+    const updated = await context.entities.Booking.update({ where: { id }, data: { status } });
+    await audit(context, { action: "booking.noShow", entity: "Booking", entityId: id, summary: `No-show: ${booking.name}, ${booking.serviceName}, ${bookingKey} ${booking.startTime}` });
+    return updated;
+  }
+  if (status === "CONFIRMED" && (booking.status === "CANCELLED" || booking.status === "NO_SHOW")) {
     // Re-confirming takes the slot back, so it needs the same locked capacity check as a new booking.
     const date = new Date(booking.bookingDay).toISOString().slice(0, 10);
     return withExclusiveLock(context, bookingLockKey(booking.serviceId, date), async (entities) => {

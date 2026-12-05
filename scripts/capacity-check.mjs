@@ -70,6 +70,31 @@ try {
   assert.equal((await op("update-booking-status", { bookingId: booking.data.id, status: "CONFIRMED" }, admin)).status, 200);
   step("after check-out the slot is bookable again and the old booking can be re-confirmed");
   await op("update-booking-status", { bookingId: booking.data.id, status: "CANCELLED" }, admin);
+
+  // T-11: check-in only on the booking day, from checkInEarlyMinutes before the start; no-shows only after it.
+  const phone = () => `017${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
+  const later = await op("create-phone-booking", { name: "Window check", phone: phone(), date: today, startTime: nextHour, partySize: 1, serviceId: "default-pc", units: 1 }, admin);
+  assert.equal(later.status, 200, JSON.stringify(later));
+  assert.equal((await op("update-cafe-settings", { ...original, openingTime: "00:00", closingTime: "23:45", slotMinutes: 60, checkInEarlyMinutes: 0 }, admin)).status, 200);
+  const tooEarly = await op("check-in-guest", { bookingId: later.data.id }, admin);
+  assert.equal(tooEarly.status, 409, JSON.stringify(tooEarly));
+  step(`check-in before the window is refused: "${tooEarly.message}"`);
+  const notYet = await op("update-booking-status", { bookingId: later.data.id, status: "NO_SHOW" }, admin);
+  assert.equal(notYet.status, 409);
+  step("a booking can't be a no-show before its start");
+  assert.equal((await op("update-cafe-settings", { ...original, openingTime: "00:00", closingTime: "23:45", slotMinutes: 60, checkInEarlyMinutes: 120 }, admin)).status, 200);
+  const inWindow = await op("check-in-guest", { bookingId: later.data.id }, admin);
+  assert.equal(inWindow.status, 200, JSON.stringify(inWindow));
+  step("with a 120-minute early window the same booking checks in");
+  await op("check-out-guest", { visitId: inWindow.data.id }, admin);
+  await op("mark-visit-paid", { visitId: inWindow.data.id }, admin);
+  const tomorrowKey = new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(Date.now() + 864e5));
+  const tomorrowBooking = await op("create-phone-booking", { name: "Tomorrow check", phone: phone(), date: tomorrowKey, startTime: "12:00", partySize: 1, serviceId: "default-pc", units: 1 }, admin);
+  assert.equal(tomorrowBooking.status, 200, JSON.stringify(tomorrowBooking));
+  const wrongDay = await op("check-in-guest", { bookingId: tomorrowBooking.data.id }, admin);
+  assert.equal(wrongDay.status, 409);
+  step(`a booking for tomorrow can't be checked in today (Q15): "${wrongDay.message}"`);
+  await op("update-booking-status", { bookingId: tomorrowBooking.data.id, status: "CANCELLED" }, admin);
 } finally {
   await restore();
 }

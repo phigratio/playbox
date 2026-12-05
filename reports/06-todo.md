@@ -20,7 +20,7 @@ The order is risk first: production exposure, then revenue and integrity, then s
 - [ ] **T-08** Upgrade Wasp 0.20.2 → 0.26.x, re-run the audit, add Dependabot (S-06). *Deferred to after T-12 on 2026-12-06:* it rewrites `main.wasp` into the new spec format and changes the Docker, nginx, and CI layout, which can't be verified against the VPS from here. The step-by-step plan is in `05-improvements.md` §2.6.
 - [x] **T-09** Booking anti-spam: per-phone cap, optional Turnstile (S-04).
 - [x] **T-10** One capacity model covering walk-ins, bookings, and active visits (Q11, Q12, U19, F-13).
-- [ ] **T-11** Check-in only on the booking day; `NO_SHOW` status (Q15, F-10).
+- [x] **T-11** Check-in only on the booking day; `NO_SHOW` status (Q15, F-10).
 - [ ] **T-12** UI fixes: reset forms after success, customer sign-out on `/admin`, accurate open-days text, confirm before check-out, "still to check in" count, booking table service cell spacing (U03–U05, U20, U22, U25).
 - [ ] **T-13** Booking views: date range, search, pagination, past bookings (U11, F-11).
 - [ ] **T-14** Venue-wide player capacity (Q13).
