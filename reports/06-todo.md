@@ -29,7 +29,7 @@ The order is risk first: production exposure, then revenue and integrity, then s
 - [x] **T-17** Postgres backups and restore runbook; uptime and error monitoring (F-19, F-20). *Scripts, `/health`, and the runbook are done. **Owner:** install the backup cron with off-box copy, add the `/health` location to the live vhost, and set up an uptime monitor (`deploy/OPERATIONS.md`).*
 
 ## Later (features and polish)
-- [ ] **T-18** Edit and archive services and snacks in the UI (F-07).
+- [x] **T-18** Edit and archive services and snacks in the UI (F-07).
 - [ ] **T-19** Void snack lines, discounts, payment method, receipts (F-08, F-09).
 - [ ] **T-20** Customer accounts: link bookings, "My bookings", self-cancel (F-05).
 - [ ] **T-21** Booking confirmation by email or SMS; lookup by reference (F-06).

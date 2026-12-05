@@ -12,6 +12,8 @@ const env = Object.fromEntries(fs.readFileSync(new URL("../.env.server", import.
 const BASE = process.env.E2E_BASE ?? "http://localhost:3000";
 const OUT = `${process.env.E2E_SHOTS ?? "e2e-shots"}/`;
 const RUN = Date.now().toString(36).slice(-5); // unique suffix so re-runs do not collide
+// Each run books on a random day 20–80 days out, so slots don't fill up across repeated runs.
+const BOOK_DAY = new Date(Date.now() + 6 * 3600e3 + (20 + Math.floor(Math.random() * 60)) * 86400e3).toISOString().slice(0, 10);
 fs.mkdirSync(OUT, { recursive: true });
 const results = [];
 const log = (ok, msg) => { results.push(`${ok ? "PASS" : "FAIL"}  ${msg}`); console.log(`${ok ? "PASS" : "FAIL"}  ${msg}`); };
@@ -52,7 +54,7 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
   await check("landing page renders brand + services", async () => { await page.goto(BASE); await page.waitForSelector("text=PLAYBOX"); await shot(page, "landing"); return true; });
   await check("booking page lists slots for tomorrow and books one", async () => {
     await page.goto(`${BASE}/book`);
-    const tomorrow = new Date(Date.now() + 6 * 3600e3 + 86400e3).toISOString().slice(0, 10);
+    const tomorrow = BOOK_DAY;
     await page.fill('input[type="date"]', tomorrow);
     await page.waitForSelector(".slot-button", { timeout: 10000 });
     await page.locator(".slot-button").nth(1).click();
@@ -85,9 +87,9 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     const form = page.locator("form.stack-form").first();
     await form.locator("label:has-text('Guest name') input").fill("E2E Phone");
     await form.locator("label:has-text('Phone') input[type=tel]").fill("01722222222");
-    const tomorrow = new Date(Date.now() + 6 * 3600e3 + 86400e3).toISOString().slice(0, 10);
+    const tomorrow = BOOK_DAY;
     await form.locator("input[type=date]").fill(tomorrow);
-    await page.waitForFunction(() => document.querySelectorAll("label select")[1]?.options.length > 1, null, { timeout: 10000 });
+    await page.waitForFunction(() => document.querySelectorAll("form.stack-form label select")[1]?.options.length > 1, null, { timeout: 10000 });
     const sel = form.locator("label:has-text('Available time') select");
     const opt = await sel.locator("option").nth(2).getAttribute("value");
     await sel.selectOption(opt);
@@ -100,13 +102,14 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     const form = page.locator("form.stack-form").first();
     await form.locator("label:has-text('Guest name') input").fill(`E2E Search ${RUN}`);
     await form.locator("label:has-text('Phone') input[type=tel]").fill(phone);
-    const tomorrow = new Date(Date.now() + 6 * 3600e3 + 86400e3).toISOString().slice(0, 10);
+    const tomorrow = BOOK_DAY;
     await form.locator("input[type=date]").fill(tomorrow);
     await page.waitForFunction(() => document.querySelectorAll("form.stack-form label select")[1]?.options.length > 1, null, { timeout: 10000 });
     const sel = form.locator("label:has-text('Available time') select");
     await sel.selectOption(await sel.locator("option").nth(1).getAttribute("value"));
     await form.locator("button[type=submit]").click();
     const n = await notice(page); if (n.error) throw new Error(n.text);
+    await page.getByRole("button", { name: "Everything near" }).click(); // BOOK_DAY is 20–80 days out
     await page.fill(".booking-search input", phone.slice(-6));
     await page.waitForFunction((name) => { const rows = [...document.querySelectorAll(".booking-table tbody tr")]; return rows.length === 1 && rows[0].innerText.includes(name); }, `E2E Search ${RUN}`, { timeout: 8000 });
     await page.fill(".booking-search input", `E2E Search ${RUN}`);
@@ -125,7 +128,7 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     await form.locator("label:has-text('Guest name') input").fill("E2E Bad");
     await form.locator("label:has-text('Phone') input[type=tel]").fill("abcdefg");
     const sel = form.locator("label:has-text('Available time') select");
-    await page.waitForFunction(() => document.querySelectorAll("label select")[1]?.options.length > 1, null, { timeout: 10000 });
+    await page.waitForFunction(() => document.querySelectorAll("form.stack-form label select")[1]?.options.length > 1, null, { timeout: 10000 });
     await sel.selectOption(await sel.locator("option").nth(1).getAttribute("value")); // any slot: the phone is rejected first
     await form.locator("button[type=submit]").click();
     await page.waitForTimeout(800);
@@ -167,6 +170,18 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     await row.locator(".availability-toggle").click();
     await page.waitForTimeout(800); n = await notice(page); if (n.error) throw new Error(n.text);
     await shot(page, "services");
+  });
+  await check("services: edit price of the new service (T-18)", async () => {
+    const row = page.locator(".service-admin-row", { hasText: `E2E Air hockey ${RUN}` });
+    await row.getByRole("button", { name: "Edit" }).click();
+    const form = page.locator("form.stack-form");
+    if ((await form.locator("label:has-text('Service name') input").inputValue()) !== `E2E Air hockey ${RUN}`) throw new Error("form not filled for editing");
+    await form.locator("label:has-text('Price per unit') input").fill("135");
+    await form.getByRole("button", { name: "Save changes" }).click();
+    const n = await notice(page); if (n.error) throw new Error(n.text);
+    await page.waitForFunction((name) => [...document.querySelectorAll(".service-admin-row")].some((r) => r.innerText.includes(name) && r.innerText.includes("135")), `E2E Air hockey ${RUN}`, { timeout: 8000 });
+    if ((await page.locator(".service-admin-row", { hasText: `E2E Air hockey ${RUN}` }).count()) !== 1) throw new Error("edit created a duplicate");
+    if (!(await page.getByRole("button", { name: "Add service" }).isVisible())) throw new Error("form did not leave edit mode");
   });
   await check("setup: save settings unchanged", async () => {
     await openTab(page, "Cafe setup");

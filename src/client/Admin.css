@@ -53,3 +53,7 @@
 
 /* Running bill (T-15) */
 .running-bill{display:block;margin-top:3px;color:#2e6943;font-weight:600}
+
+/* Edit buttons on service and menu rows (T-18) */
+.service-admin-row>div:first-child,.menu-admin-row>div:first-child{flex:1;min-width:0}
+.row-edit{margin-left:4px}

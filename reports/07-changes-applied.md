@@ -192,3 +192,8 @@
 - **`deploy/OPERATIONS.md`** (new): backup install, restore, drill, health and uptime monitor setup, logs, the Activity tab, and routine checks.
 - **CI:** a new step bundles the server (`cd .wasp/out/server && npm run bundle`). The first `/health` version passed `npm run build` but failed the server's own `tsc` inside Docker (Wasp API handlers take `(req, res, context)`). Before this step, CI would only have found that on the VPS mid-deploy.
 - Production-path verification: all suites pass, e2e 30/30.
+
+## T-18: edit services and menu items (2026-12-06)
+- **Services & rates** and **Cafe setup → Snack menu** rows have an **Edit** button. It loads the item into the existing form, which switches to "Edit NAME" / **Save changes** with **Cancel editing**, and saves through the existing upsert with `id`, keeping visibility. Price, duration, capacity, and category are editable. Existing bookings keep the price and length they were made with (they snapshot `serviceRate` and `durationMinutes`). Changes are audited with field diffs (T-07).
+- "Archive" is the existing Visible/Hidden toggle. Hidden services and menu items now sort below visible ones.
+- **e2e:** edits the run's test service price (no duplicate row, form leaves edit mode). Booking steps now use a random day 20–80 days out, so repeated runs don't fill tomorrow's slots. 31/31, twice in a row.
