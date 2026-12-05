@@ -40,6 +40,9 @@ jobs:
           REACT_APP_API_URL: ${{ vars.PLAYBOX_API_URL || 'https://playbox.72.62.247.199.nip.io' }}
         run: npm run build
 
+      - name: Type-check and bundle the server (same step the Docker image runs)
+        run: cd .wasp/out/server && npm run bundle
+
       - name: Test booking, roles, service capacity, and billing APIs
         run: npm run test:api
 

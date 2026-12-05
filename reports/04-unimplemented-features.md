@@ -22,7 +22,7 @@ Compared against what the README advertises and what a gaming-cafe booking and P
 | F-16 | **Session timer and overtime alerts** on the floor view | Shows check-in time only | P3 |
 | F-17 | **Localization** (Bangla) and locale-aware number formats | `en-BD` hard-coded | P3 |
 | F-18 | **Automated tests**: integration against Postgres and browser E2E | Mocked smoke test only | P1 (engineering) |
-| F-19 | **Backups** of the Postgres volume, plus a restore runbook | None | P1 (ops) |
-| F-20 | **Health and monitoring** (uptime, error tracking) | Docker healthcheck only | P2 (ops) |
+| F-19 | **Backups** of the Postgres volume, plus a restore runbook | **Done (T-17):** `deploy/backup.sh` (verified dump, 14-day rotation, off-box copy hook) and `deploy/restore.sh`, drill rehearsed; **the owner must install the cron job and choose off-box storage** (`deploy/OPERATIONS.md`) | P1 (ops) |
+| F-20 | **Health and monitoring** (uptime, error tracking) | **Partly done (T-17):** `GET /health` checks the database; Docker healthcheck and nginx template use it. Still needed from the owner: an external uptime monitor. Error tracking (Sentry) is optional and not installed | P2 (ops) |
 
 Implementation notes for each item are in `05-improvements.md`, and the order of work is in `06-todo.md`.

@@ -183,3 +183,12 @@
 - **Probe Q28** (type confusion) fails against the old code and passes now. All 28 probes pass, so the CI probe gate passes.
 - e2e: the invalid-phone step picks any free slot (accumulated test data had filled tomorrow's later PS5 slots). 30/30.
 - **Ops note:** running `wasp build` while `wasp start` is up kills the dev server and can orphan its Vite and nodemon children, which hold ports 3000/3001. Stop the dev server first.
+
+## T-17: backups, restore, health (2026-12-06)
+- **`deploy/backup.sh`:** custom-format `pg_dump` from `playbox-db`, written as `.partial` and checked with `pg_restore --list` before being renamed. Rotation is `RETENTION_DAYS` (14). There's an optional `BACKUP_COPY_CMD` off-box hook (rclone, scp, or S3 examples). Cron line in the script header.
+- **`deploy/restore.sh <dump> --yes`:** refuses without `--yes` or an unreadable dump. It stops the API, drops and recreates the DB, restores with `--exit-on-error`, and always restarts the API.
+- **Drill on the local production stack:** 17 bookings → backup → 18 → restore → 17. API healthy and sign-ins work afterwards. Rotation deleted a 20-day-old dump and kept a 5-day-old one; the off-box hook ran.
+- **`GET /health`** (`src/server/health.ts`, Wasp `api` typed with `HealthCheck`): runs `SELECT 1` and returns `{"status":"ok","db":"ok"}`, or **503** when Postgres is unreachable (tested by stopping the DB, while `/` still returned 200). The compose healthcheck now uses it; `deploy/https-vhost.conf` proxies it (manual step on the VPS).
+- **`deploy/OPERATIONS.md`** (new): backup install, restore, drill, health and uptime monitor setup, logs, the Activity tab, and routine checks.
+- **CI:** a new step bundles the server (`cd .wasp/out/server && npm run bundle`). The first `/health` version passed `npm run build` but failed the server's own `tsc` inside Docker (Wasp API handlers take `(req, res, context)`). Before this step, CI would only have found that on the VPS mid-deploy.
+- Production-path verification: all suites pass, e2e 30/30.

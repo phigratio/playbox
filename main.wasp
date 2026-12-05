@@ -212,3 +212,10 @@ query listAuditLog {
   fn: import { listAuditLog } from "@src/server/team",
   entities: [AuditLog]
 }
+
+// Uptime / container health: checks the database too (T-17).
+api healthCheck {
+  fn: import { healthCheck } from "@src/server/health",
+  httpRoute: (GET, "/health"),
+  auth: false
+}

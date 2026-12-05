@@ -26,7 +26,7 @@ The order is risk first: production exposure, then revenue and integrity, then s
 - [x] **T-14** Venue-wide player capacity (Q13).
 - [x] **T-15** Billing policy settings (grace period and increment), after confirming with the owner (Q14). *Built with defaults equal to today's rule (no grace, whole hours); **the owner still needs to choose the policy** in Cafe setup → Billing.*
 - [x] **T-16** Typed operations with zod validation; add `tsc` and the audit to CI; run CI on PRs (U15). *Partly done: CI, audit, probes, and typed and zod-validated public operations. Staff and admin operations still use `any` behind manual validation; adding a linter is still open.*
-- [ ] **T-17** Postgres backups and restore runbook; uptime and error monitoring (F-19, F-20).
+- [x] **T-17** Postgres backups and restore runbook; uptime and error monitoring (F-19, F-20). *Scripts, `/health`, and the runbook are done. **Owner:** install the backup cron with off-box copy, add the `/health` location to the live vhost, and set up an uptime monitor (`deploy/OPERATIONS.md`).*
 
 ## Later (features and polish)
 - [ ] **T-18** Edit and archive services and snacks in the UI (F-07).
