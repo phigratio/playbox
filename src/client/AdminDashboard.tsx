@@ -8,13 +8,18 @@ import {
   createPhoneBooking,
   getAdminOverview,
   getAvailableSlots,
+  listTeam,
   markVisitPaid,
   saveCafeService,
   saveSnackItem,
   updateBookingStatus,
   updateCafeSettings,
+  createTeamMember,
+  resetUserPassword,
+  setUserDisabled,
+  setUserRole,
 } from "wasp/client/operations";
-import { BarChart3, CalendarDays, Check, Clock3, Coffee, Gamepad2, LogOut, Plus, Save, Settings2, UserRound, Users } from "lucide-react";
+import { BarChart3, CalendarDays, Check, Clock3, Coffee, Gamepad2, KeyRound, LogOut, Plus, Save, Settings2, UserCog, UserRound, Users } from "lucide-react";
 import "./Admin.css";
 import "./AdminMobile.css";
 import "./ServiceAdmin.css";
@@ -25,6 +30,7 @@ const tabs = [
   { key: "floor", label: "Floor & bills", icon: Users },
   { key: "services", label: "Services & rates", icon: Gamepad2 },
   { key: "setup", label: "Cafe setup", icon: Settings2 },
+  { key: "team", label: "Team", icon: UserCog },
 ];
 
 const todayKey = (timeZone = "Asia/Dhaka") => {
@@ -84,6 +90,14 @@ export default function AdminDashboard() {
   const saveSnack = useAction(saveSnackItem);
   const setBookingStatus = useAction(updateBookingStatus);
   const saveSettings = useAction(updateCafeSettings);
+  const changeRole = useAction(setUserRole);
+  const setDisabled = useAction(setUserDisabled);
+  const resetPassword = useAction(resetUserPassword);
+  const addMember = useAction(createTeamMember);
+  const team = useQuery(listTeam, undefined, { enabled: isAdmin && tab === "team" });
+  const [memberDraft, setMemberDraft] = useState({ email: "", role: "STAFF" });
+  // A one-time password is shown once, right after it is created, and never fetched again.
+  const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
 
   const services = data?.services ?? [];
   const snacks = data?.snacks ?? [];
@@ -92,6 +106,7 @@ export default function AdminDashboard() {
   const currency = data?.settings?.currency ?? "BDT";
   const activeVisits = data?.activeVisits ?? [];
   const unpaidVisits = data?.unpaidVisits ?? [];
+  const outstanding = data?.outstanding;
   const visibleTabs = isAdmin ? tabs : tabs.filter((item) => item.key === "bookings" || item.key === "floor");
   const analytics = data?.analytics;
   const maxRevenue = Math.max(1, ...(analytics?.dailyRevenue?.map((row: any) => row.revenue) ?? [0]));
@@ -126,6 +141,22 @@ export default function AdminDashboard() {
     }
   };
 
+  const runTeam = async (action: (args: any) => Promise<any>, args: any, success: string, confirmText?: string) => {
+    if (confirmText && !window.confirm(confirmText)) return;
+    setNotice(null);
+    setSecret(null);
+    try {
+      const result = await action(args);
+      if (result?.temporaryPassword) setSecret({ email: result.email, password: result.temporaryPassword });
+      setNotice({ text: success, tone: "success" });
+      await team.refetch();
+      return true;
+    } catch (caught) {
+      setNotice({ text: caught instanceof Error ? caught.message : "The change could not be saved.", tone: "error" });
+      return false;
+    }
+  };
+
   if (error) {
     return <main className="admin-error"><a className="brand-mark" href="/">PLAYBOX<span>+</span></a><h1>Staff sign-in required</h1><p>Sign in with a Playbox staff or admin account to open cafe operations.</p><a className="button button-primary" href="/login">Go to sign in</a></main>;
   }
@@ -143,7 +174,7 @@ export default function AdminDashboard() {
         <nav className="admin-nav" aria-label="Cafe operations">
           {visibleTabs.map(({ key, label, icon: Icon }) => <button type="button" key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}><Icon size={18} />{label}</button>)}
         </nav>
-        <div className="sidebar-bottom"><span className="status-chip"><span className="live-dot" />Floor open</span><button className="logout-button" onClick={() => logout()}><LogOut size={16} />Sign out</button></div>
+        <div className="sidebar-bottom"><a className="logout-button account-link" href="/account"><KeyRound size={16} />My account</a><span className="status-chip"><span className="live-dot" />Floor open</span><button className="logout-button" onClick={() => logout()}><LogOut size={16} />Sign out</button></div>
       </aside>
 
       <section className="admin-main">
@@ -154,10 +185,11 @@ export default function AdminDashboard() {
           </div>
           <div className="admin-top-actions"><a className="button button-primary compact-button" href="/book">Customer booking page</a><button className="admin-top-logout" onClick={() => logout()}><LogOut size={15} />Sign out</button></div>
         </header>
+        {currentUser?.mustChangePassword && <div className="outstanding-banner" role="alert"><span><strong>You're signed in with a temporary password.</strong> Choose your own before you continue.</span><a className="text-action" href="/account">Change password <span>↗</span></a></div>}
         {notice && <div className={`admin-notice ${notice.tone === "error" ? "error" : ""}`} role={notice.tone === "error" ? "alert" : "status"}>{notice.text}</div>}
 
         {isAdmin && tab === "overview" && <div className="admin-content">
-          {(data?.outstanding?.count ?? 0) > 0 && <div className="outstanding-banner" role="status"><span><strong>{money(data.outstanding.total, currency)} outstanding</strong> across {data.outstanding.count} unpaid {data.outstanding.count === 1 ? "bill" : "bills"}{data.outstanding.oldestCheckOutAt ? `, oldest from ${billedAtLabel(data.outstanding.oldestCheckOutAt, settings?.timeZone)}` : ""}.</span><button className="text-action" onClick={() => setTab("floor")}>Collect payments <span>↗</span></button></div>}
+          {outstanding && outstanding.count > 0 && <div className="outstanding-banner" role="status"><span><strong>{money(outstanding.total, currency)} outstanding</strong> across {outstanding.count} unpaid {outstanding.count === 1 ? "bill" : "bills"}{outstanding.oldestCheckOutAt ? `, oldest from ${billedAtLabel(outstanding.oldestCheckOutAt, settings?.timeZone)}` : ""}.</span><button className="text-action" onClick={() => setTab("floor")}>Collect payments <span>↗</span></button></div>}
           <div className="metric-strip">
             <article><span>Revenue this week</span><strong>{money(analytics?.totalRevenue ?? 0, currency)}</strong><small>Completed visit bills</small></article>
             <article><span>Guests today</span><strong>{analytics?.visitsToday ?? 0}</strong><small>{analytics?.activeVisits ?? 0} currently playing</small></article>
@@ -234,6 +266,24 @@ export default function AdminDashboard() {
 
           <section className="form-panel menu-editor"><div className="panel-heading"><div><p className="eyebrow">Visible to customers</p><h2>Snack menu</h2></div><Coffee size={19} /></div><div className="menu-admin-list">{snacks.map((snack: any) => <div className="menu-admin-row" key={snack.id}><div><strong>{snack.name}</strong><small>{snack.category} · {money(snack.price, currency)}</small></div><button className={`availability-toggle ${snack.available ? "available" : ""}`} onClick={() => void run(saveSnack, { ...snack, available: !snack.available }, snack.available ? "Menu item hidden." : "Menu item visible to customers.")}>{snack.available ? "Visible" : "Hidden"}</button></div>)}</div>
             <form className="stack-form snack-form" onSubmit={(event) => submit(saveSnack, "Snack added to the menu.")(event, { ...snackDraft, price: Number(snackDraft.price), available: true })}><label>New item<input required minLength={2} value={snackDraft.name} onChange={(event) => setSnackDraft({ ...snackDraft, name: event.target.value })} placeholder="e.g. Iced coffee" /></label><div className="form-two"><label>Category<input required value={snackDraft.category} onChange={(event) => setSnackDraft({ ...snackDraft, category: event.target.value })} /></label><label>Price<input type="number" min="0" step="1" required value={snackDraft.price} onChange={(event) => setSnackDraft({ ...snackDraft, price: event.target.value })} /></label></div><button className="button button-dark" type="submit"><Plus size={16} /> Add menu item</button></form>
+          </section>
+        </div>}
+        {isAdmin && tab === "team" && <div className="admin-content split-content">
+          <section className="table-panel"><div className="panel-heading"><div><p className="eyebrow">Who can sign in</p><h2>Team and accounts</h2></div><span className="count-pill">{(team.data ?? []).filter((user: any) => !user.disabled).length} active</span></div>
+            {secret && <div className="secret-box" role="status"><p><strong>One-time password for {secret.email}</strong></p><code>{secret.password}</code><p>Give it to them in person. It won't be shown again, and they'll be asked to change it after signing in.</p><button className="text-action" onClick={() => setSecret(null)}>I've handed it over</button></div>}
+            {team.isLoading ? <p className="empty-note">Loading accounts…</p> : <div className="team-list">{(team.data ?? []).map((user: any) => <article className={`team-row ${user.disabled ? "is-disabled" : ""}`} key={user.id}>
+              <div className="team-identity"><strong>{user.email ?? "(no email)"}{user.isSelf && <span className="source-tag">You</span>}</strong><small>{user.disabled ? "Deactivated" : "Active"}{user.mustChangePassword ? " · temporary password" : ""} · joined {bookingDayLabel(user.createdAt)}</small></div>
+              <select aria-label={`Role for ${user.email}`} value={user.role} disabled={user.isSelf} onChange={(event) => void runTeam(changeRole, { userId: user.id, role: event.target.value }, "Role updated.", `Change ${user.email} to ${event.target.value.toLowerCase()}?`)}><option value="ADMIN">Admin</option><option value="STAFF">Staff</option><option value="CUSTOMER">Customer</option></select>
+              <div className="table-actions">{!user.isSelf && <button className="text-action" onClick={() => void runTeam(resetPassword, { userId: user.id }, "Password reset. They have been signed out everywhere.", `Reset the password for ${user.email}? They will be signed out on every device.`)}>Reset password</button>}{!user.isSelf && <button className={user.disabled ? "text-action" : "cancel-action"} onClick={() => void runTeam(setDisabled, { userId: user.id, disabled: !user.disabled }, user.disabled ? "Account reactivated." : "Account deactivated and signed out.", user.disabled ? undefined : `Deactivate ${user.email}? They will be signed out and unable to sign in.`)}>{user.disabled ? "Reactivate" : "Deactivate"}</button>}</div>
+            </article>)}</div>}
+          </section>
+          <section className="form-panel"><div className="panel-heading"><div><p className="eyebrow">No email needed</p><h2>Add a team member</h2></div><UserCog size={19} /></div>
+            <form className="stack-form" onSubmit={(event) => { event.preventDefault(); void runTeam(addMember, memberDraft, "Account created.").then((ok) => { if (ok) setMemberDraft({ email: "", role: "STAFF" }); }); }}>
+              <label>Email<input type="email" required maxLength={254} value={memberDraft.email} onChange={(event) => setMemberDraft({ ...memberDraft, email: event.target.value })} placeholder="name@example.com" /></label>
+              <label>Role<select value={memberDraft.role} onChange={(event) => setMemberDraft({ ...memberDraft, role: event.target.value })}><option value="STAFF">Staff: bookings and floor</option><option value="ADMIN">Admin: everything</option><option value="CUSTOMER">Customer</option></select></label>
+              <button className="button button-primary" type="submit"><Plus size={16} /> Create account</button>
+              <p className="form-hint">You'll get a one-time password to hand over. They choose their own after signing in.</p>
+            </form>
           </section>
         </div>}
       </section>

@@ -1,9 +1,11 @@
 // Browser pass over the public pages and every console tab as Admin, Staff and Customer,
 // against a running `wasp start` with seeded local accounts (PLAYBOX_SEED_USERS=true in .env.server).
 // Setup (not a project dependency):  npm install --no-save playwright-core
+//   (Wasp's own npm install removes it again; or install it elsewhere and set PLAYWRIGHT_MODULE to
+//   the absolute path of its index.mjs.)
 // Run:  node scripts/e2e-browser.mjs      env: E2E_BASE (default http://localhost:3000),
 //       CHROME_PATH (default /usr/bin/google-chrome), E2E_SHOTS (screenshot dir, default ./e2e-shots)
-import { chromium } from "playwright-core";
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright-core");
 import fs from "node:fs";
 
 const env = Object.fromEntries(fs.readFileSync(new URL("../.env.server", import.meta.url), "utf8").split("\n").filter((l) => l.includes("=") && !l.startsWith("#")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
@@ -70,7 +72,7 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
 {
   const { ctx, page } = await newPage("admin");
   await check("admin login", () => login(page, env.PLAYBOX_SEED_ADMIN_EMAIL, env.PLAYBOX_SEED_ADMIN_PASSWORD));
-  await check("admin sees 5 tabs", async () => { await page.goto(`${BASE}/admin`); await page.waitForSelector(".admin-nav button"); const n = await page.locator(".admin-nav button").count(); if (n !== 5) throw new Error(`tabs=${n}`); });
+  await check("admin sees 6 tabs", async () => { await page.goto(`${BASE}/admin`); await page.waitForSelector(".admin-nav button"); const n = await page.locator(".admin-nav button").count(); if (n !== 6) throw new Error(`tabs=${n}`); });
   await check("overview renders metrics", async () => { await page.waitForSelector(".metric-strip"); await shot(page, "overview"); });
   await check("bookings: phone booking for tomorrow", async () => {
     await openTab(page, "Bookings");
@@ -145,6 +147,20 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     await page.waitForTimeout(800);
     const n = await notice(page); if (n.error) throw new Error(n.text);
   });
+  await check("team: create member shows one-time password", async () => {
+    await openTab(page, "Team");
+    await page.waitForSelector(".team-row");
+    const form = page.locator("form.stack-form");
+    await form.locator("input[type=email]").fill(`e2e-member-${RUN}@local.test`);
+    await form.locator("button[type=submit]").click();
+    const n = await notice(page); if (n.error) throw new Error(n.text);
+    globalThis.memberEmail = `e2e-member-${RUN}@local.test`;
+    globalThis.memberTemp = (await page.locator(".secret-box code").innerText()).trim();
+    await page.locator(".team-row", { hasText: globalThis.memberEmail }).waitFor();
+    await shot(page, "team");
+    if (globalThis.memberTemp.length < 16) throw new Error("no temporary password shown");
+  });
+  await check("team: own row has role select disabled", async () => { const row = page.locator(".team-row", { hasText: "You" }); return await row.locator("select").isDisabled(); });
   await check("admin mobile layout renders nav", async () => { await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(300); await shot(page, "mobile"); });
   await check("admin: no unexpected console errors", async () => { const unexpected = page.consoleErrors.filter((e) => !/400 \(Bad Request\)|Enter a name and a valid phone/.test(e)); if (unexpected.length) throw new Error(unexpected.join(" | ")); });
   await ctx.close();
@@ -169,6 +185,35 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     await page.waitForTimeout(800); n = await notice(page); if (n.error) throw new Error(`paid: ${n.text}`);
   });
   await check("staff: no console errors", async () => { if (page.consoleErrors.length) throw new Error(page.consoleErrors.join(" | ")); });
+  await ctx.close();
+}
+
+// ---- New team member: temporary password, then forced change on /account
+{
+  const { ctx, page } = await newPage("member");
+  await check("member signs in with one-time password and sees change banner", async () => {
+    if (!globalThis.memberTemp) throw new Error("member was not created");
+    await login(page, globalThis.memberEmail, globalThis.memberTemp);
+    await page.goto(`${BASE}/admin`);
+    await page.waitForSelector("text=temporary password");
+  });
+  await check("member changes password on /account and is signed out", async () => {
+    await page.goto(`${BASE}/account`);
+    await page.fill('input[autocomplete="current-password"]', globalThis.memberTemp);
+    const fresh = `Fresh pass ${RUN} 9`;
+    await page.locator('input[autocomplete="new-password"]').nth(0).fill(fresh);
+    await page.locator('input[autocomplete="new-password"]').nth(1).fill(fresh);
+    await page.click('button[type="submit"]');
+    await page.waitForSelector(".booking-notice.success", { timeout: 10000 });
+    await shot(page, "account");
+    await page.waitForURL((u) => !u.pathname.startsWith("/account"), { timeout: 10000 });
+    await login(page, globalThis.memberEmail, fresh);
+    await page.goto(`${BASE}/admin`);
+    await page.waitForSelector(".admin-nav button");
+    if (await page.locator("text=temporary password").count()) throw new Error("banner still shown");
+  });
+  // A 401 is expected: the password change already ended the session that logout() then reports.
+  await check("member: no unexpected console errors", async () => { const unexpected = page.consoleErrors.filter((e) => !/401 \(Unauthorized\)/.test(e)); if (unexpected.length) throw new Error(unexpected.join(" | ")); });
   await ctx.close();
 }
 

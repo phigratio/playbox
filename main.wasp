@@ -28,6 +28,7 @@ app Playbox {
         userSignupFields: import { getEmailUserFields } from "@src/server/userSignupFields"
       }
     },
+    onBeforeLogin: import { onBeforeLogin } from "@src/server/authHooks",
     onAuthFailedRedirectTo: "/login",
     onAuthSucceededRedirectTo: "/"
   },
@@ -83,6 +84,12 @@ route PasswordResetRoute { path: "/password-reset", to: PasswordResetPage }
 page PasswordResetPage {
   authRequired: false,
   component: import { PasswordResetPage } from "@src/client/AuthPages"
+}
+
+route AccountRoute { path: "/account", to: AccountPage }
+page AccountPage {
+  authRequired: true,
+  component: import AccountPage from "@src/client/AccountPage"
 }
 
 route AdminRoute { path: "/admin", to: AdminPage }
@@ -154,4 +161,35 @@ action saveCafeService {
 action updateBookingStatus {
   fn: import { updateBookingStatus } from "@src/server/operations",
   entities: [Booking]
+}
+
+// Team and passwords (T-03). Auth tables are reached through the Prisma client inside these operations.
+query listTeam {
+  fn: import { listTeam } from "@src/server/team",
+  entities: [User]
+}
+
+action setUserRole {
+  fn: import { setUserRole } from "@src/server/team",
+  entities: [User]
+}
+
+action setUserDisabled {
+  fn: import { setUserDisabled } from "@src/server/team",
+  entities: [User]
+}
+
+action resetUserPassword {
+  fn: import { resetUserPassword } from "@src/server/team",
+  entities: [User]
+}
+
+action createTeamMember {
+  fn: import { createTeamMember } from "@src/server/team",
+  entities: [User]
+}
+
+action changeOwnPassword {
+  fn: import { changeOwnPassword } from "@src/server/team",
+  entities: [User]
 }

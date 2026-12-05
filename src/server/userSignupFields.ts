@@ -14,6 +14,8 @@ const staffEmails = new Set(
 );
 
 export const getEmailUserFields = defineUserSignupFields({
+  // Keep the address on User too, so the admin Team tab can list accounts.
+  email: async (data) => String((data as { email?: unknown }).email ?? "").trim().toLowerCase() || undefined,
   role: async (data) => {
     const email = String((data as { email?: unknown }).email ?? "").trim().toLowerCase();
     if (adminEmails.has(email)) return "ADMIN";

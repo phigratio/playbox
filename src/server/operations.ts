@@ -1,4 +1,5 @@
 import { HttpError, prisma } from "wasp/server";
+import { requireAdmin, requireStaff } from "./access";
 
 const DEFAULT_SETTINGS = {
   id: "default",
@@ -135,17 +136,6 @@ async function getService(context: any, serviceId: string, allowInactive = false
   return { ...service, price: asNumber(service.price) };
 }
 
-function requireAdmin(context: any) {
-  if (!context.user || context.user.role !== "ADMIN") {
-    throw new HttpError(403, "Admin access is required.");
-  }
-}
-
-function requireStaff(context: any) {
-  if (!context.user || !["ADMIN", "STAFF"].includes(context.user.role)) {
-    throw new HttpError(403, "Staff access is required.");
-  }
-}
 
 function validateDateAndParty(date: string, partySize: number) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(dayFromKey(date).getTime())) {

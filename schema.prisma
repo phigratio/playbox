@@ -41,6 +41,11 @@ model User {
   email     String?  @unique
   role      UserRole @default(CUSTOMER)
   createdAt DateTime @default(now())
+  // Deactivated accounts cannot sign in or use staff actions (S-09).
+  disabled  Boolean  @default(false)
+  disabledAt DateTime?
+  // Set when an admin creates the account or resets its password; cleared when the user picks their own.
+  mustChangePassword Boolean @default(false)
 }
 
 model CafeSettings {

@@ -67,3 +67,17 @@
 - **`getAdminOverview`:** two extra queries with no date window: active visits (`checkOutAt: null`, oldest first) and unpaid checked-out bills (oldest first). It returns `activeVisits`, `unpaidVisits`, and `outstanding { count, total, oldestCheckOutAt }`. The 7-day `visits` list now only feeds the analytics. A shared `presentVisit()` converts Decimal fields to numbers.
 - **`AdminDashboard.tsx`:** "On the floor" and "Unpaid bills" use the new lists. Each bill shows its check-out time, with a date if it isn't from today. The unpaid panel header shows the count and total. The overview shows an amber banner when anything is outstanding ("BDT 1,060 outstanding across 3 unpaid bills, oldest from 26 Nov…"), with a link to Floor & bills.
 - **Verified:** a 10-day-old unpaid bill inserted directly into Postgres appears for Admin and Staff, both through the API and in the UI. Q18 now passes. e2e 22/22.
+
+## T-03: team, roles, and passwords (2026-12-06)
+- **Schema** (`migrations/20261206210000_add_user_access_controls`): `User.disabled`, `User.disabledAt`, `User.mustChangePassword`. Also backfills `User.email` from the email auth identity for accounts created by signup, which never stored it.
+- **`src/server/access.ts`** (new): `requireUser`, `requireStaff`, and `requireAdmin` reject deactivated accounts. `operations.ts` uses them.
+- **`src/server/authHooks.ts`** (new) via `onBeforeLogin` in `main.wasp`: deactivated accounts get a 403 after password verification.
+- **`src/server/team.ts`** (new): `listTeam`, `setUserRole`, `setUserDisabled`, `resetUserPassword`, `createTeamMember`, and `changeOwnPassword`.
+  - Admins can't act on their own role or status, and at least one active admin always remains.
+  - Deactivating, resetting, or changing a password deletes all of that user's sessions.
+  - Resetting and creating return a 20-character one-time password, shown once. The user then has `mustChangePassword` set until they change it.
+  - New passwords need 12–128 characters with a letter and a number. The current password is verified with Wasp's argon2 `verifyPassword`, which Wasp 0.20 marks as private API, so re-check it in T-08.
+- **`userSignupFields.ts`:** signup now stores `email` on `User`.
+- **UI:** an admin **Team** tab (list, role select, Reset password, Deactivate/Reactivate with confirmations, Add a team member with a one-time password box); a **My account** link in the console; **`/account`** (`AccountPage.tsx`) for every signed-in role, to change the password; a console banner while on a temporary password.
+- **Tests:** `scripts/team-check.mjs` (new, 20 API checks on the real stack); `scripts/e2e-browser.mjs` adds Team create → member signs in with the one-time password → forced change → re-login (27/27). `scripts/ts-resolve.mjs` (new) lets the Node test scripts import TS files that use extensionless imports.
+- **Fix:** the T-05 overview banner failed Wasp's SDK type-check (`data` possibly undefined). Vite doesn't type-check, so the browser pass didn't catch it. From now on `wasp build` runs before every commit.

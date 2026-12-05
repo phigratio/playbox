@@ -4,7 +4,7 @@ The order is risk first: production exposure, then revenue and integrity, then s
 
 ## Now (owner and ops, no code)
 - [ ] **T-00a** Redeploy production so ports 8098/8099 bind to localhost only, and confirm from outside that both are closed (S-01).
-- [ ] **T-00b** Rotate all three demo passwords, then delete `INITIAL_CREDENTIALS.txt` on the VPS (S-02). Needs T-03, or a one-off script.
+- [ ] **T-00b** Rotate all three demo passwords, then delete `INITIAL_CREDENTIALS.txt` on the VPS (S-02). T-03 is done: after deploying `Ares`, follow the steps under S-02.
 - [ ] **T-00c** Apply the nginx rate-limit and `server_tokens off` changes to the live vhost by hand (S-03, S-16).
 - [ ] **T-00d** Add the `PLAYBOX_SSH_FINGERPRINT` GitHub secret (S-15).
 - [ ] **T-00e** Configure real SMTP and a verified sender in `main.wasp` (S-10).
@@ -12,7 +12,7 @@ The order is risk first: production exposure, then revenue and integrity, then s
 ## Next (code, in this order)
 - [x] **T-01** On Ubuntu: `wasp build`, `npm run test:api`, `scripts/qa-probes.mjs`, and a manual browser pass over every tab as Admin, Staff, and Customer. Fix anything the `Ares` changes broke.
 - [ ] **T-02** Merge `Ares` into `main` through a reviewed PR, then deploy (this ships the S-08/S-11–S-15 fixes and the S-01 CI guard).
-- [ ] **T-03** Users and passwords: password change, admin password reset, team tab, role change, deactivate (S-02, S-09, F-01, F-02).
+- [x] **T-03** Users and passwords: password change, admin password reset, team tab, role change, deactivate (S-02, S-09, F-01, F-02).
 - [x] **T-04** Atomic booking with a transaction and advisory lock (S-05, Q10).
 - [x] **T-05** Unpaid bills ledger independent of the 7-day window (Q18, F-03).
 - [ ] **T-06** App-level login and booking rate limiting plus per-account lockout (S-03, S-04).

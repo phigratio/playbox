@@ -9,6 +9,7 @@ for (const [key, value] of Object.entries({
   WASP_SERVER_URL: "http://localhost:3001", WASP_WEB_CLIENT_URL: "http://localhost:3000",
 })) process.env[key] ??= value;
 const repo = new URL("..", import.meta.url);
+await import(new URL("scripts/ts-resolve.mjs", repo).href);
 const rawOps = await import(new URL("src/server/operations.ts", repo).href);
 // Give each operation only the entities main.wasp declares for it, as Wasp does at runtime, so a
 // missing declaration shows up here instead of as a 500 in production.

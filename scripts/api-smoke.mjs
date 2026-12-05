@@ -12,6 +12,7 @@ Object.assign(process.env, {
   STAFF_EMAILS: process.env.STAFF_EMAILS ?? "staff@example.com",
 });
 
+await import("./ts-resolve.mjs");
 const operations = await import("../src/server/operations.ts");
 const { getEmailUserFields } = await import("../src/server/userSignupFields.ts");
 assert.equal(await getEmailUserFields.role({ email: "admin@example.com" }), "ADMIN");

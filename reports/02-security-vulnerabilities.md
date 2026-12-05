@@ -10,14 +10,14 @@
 | ID | Severity | Finding | Status |
 |---|---|---|---|
 | S-01 | **High** | Production web and API reachable over plain HTTP on the public IP (ports 8098/8099), bypassing TLS and the proxy | Manual (redeploy); CI guard added |
-| S-02 | **High** | Demo Admin/Staff/Customer accounts live in production; passwords stored in plaintext on the VPS and shared in chat; no way to rotate them in the app | Partial (CI stops re-seeding); rotation Open |
+| S-02 | **High** | Demo Admin/Staff/Customer accounts live in production; passwords stored in plaintext on the VPS and shared in chat; no way to rotate them in the app | Partial: CI stops re-seeding; rotation possible in-app after T-03 deploys (owner steps below) |
 | S-03 | **High** | No brute-force protection on login, signup, or password reset | Partial (nginx template); app-level Open |
 | S-04 | Medium | Unauthenticated online booking with no throttling or per-phone cap, so capacity can be filled by a script (booking denial of service) | Partial |
 | S-05 | Medium | Booking race condition (check-then-insert without a lock) allows overbooking | **Fixed** (T-04) |
 | S-06 | Medium | Vulnerable dependency tree from Wasp 0.20.2 (nodemailer, react-router, zod, express-side libraries, dev-only critical vitest/tinypool) | Open |
 | S-07 | Medium | No audit trail for staff/admin actions (cancellations, payments, price changes) | Open |
 | S-08 | Medium | Web app missing CSP, anti-framing, and HSTS; nginx `add_header` inheritance bug dropped headers on all JS/CSS | Fixed (needs deploy) |
-| S-09 | Medium | Roles only assigned at signup from an env allowlist; no demotion, user management, or deactivation | Open |
+| S-09 | Medium | Roles only assigned at signup from an env allowlist; no demotion, user management, or deactivation | **Fixed** (T-03) |
 | S-10 | Low | SMTP not configured in production, so email verification and password reset can't work | Manual |
 | S-11 | Low | Input-validation gaps: invalid times, past or far-future dates, unbounded name/notes/phone, junk phone values | Fixed |
 | S-12 | Low | Admin-saved invalid currency code crashes the landing, booking, and admin pages (stored DoS) | Fixed |
@@ -56,6 +56,7 @@
 **Impact:** Anyone holding the chat log or a copy of that file has full admin access to production (bookings with customer names and phone numbers, revenue, settings).
 **Fixed on `Ares`:** CI flips `PLAYBOX_SEED_USERS` to `false` after the first seed and warns while `INITIAL_CREDENTIALS.txt` exists.
 **Still needed:** (1) Implement password change and admin password reset (TODO T-03), or rotate with a one-off script using `updateAuthIdentityProviderData` from `wasp/server/auth`. (2) Create real owner and staff accounts on real mailboxes. (3) Delete or demote the demo accounts. (4) Delete `INITIAL_CREDENTIALS.txt`.
+**T-03 (on `Ares`) makes rotation possible from the UI. Once deployed:** (1) sign in as the demo admin, open **Team**, then **Add a team member** with the owner's real email and role Admin, and note the one-time password; (2) sign in as the owner and set a password on **My account**; (3) in **Team**, **Deactivate** `admin@example.com`, `staff@example.com`, and `guest@example.com` (this also ends their sessions); (4) add real staff accounts the same way; (5) delete `INITIAL_CREDENTIALS.txt` on the VPS.
 
 ### S-03: No brute-force protection (High)
 
@@ -103,6 +104,7 @@ Cancelling bookings, marking bills paid, and changing prices or settings record 
 ### S-09: Role management (Medium)
 
 Roles are set once at signup from `ADMIN_EMAILS`/`STAFF_EMAILS`. Removing an address doesn't demote it, nobody can be deactivated, and production defaults list `example.com` addresses. **Fix (T-03):** an admin "Team" tab with list, role change (blocking self-demotion of the last admin), deactivate (delete sessions plus a `disabled` flag checked in `requireStaff`), and password reset.
+**Status: Fixed on `Ares` (T-03).** Team tab: list, role change, deactivate or reactivate, reset password, create member. Admins can't change their own role or status, and at least one active admin always remains. Deactivation ends sessions and is enforced at login (`onBeforeLogin`) and in `requireStaff`/`requireAdmin`.
 
 ### S-10: SMTP not configured (Low)
 
