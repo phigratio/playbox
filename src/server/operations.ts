@@ -740,3 +740,53 @@ export const cancelBookingsByPhone = async (args: any, context: any) => {
   await audit(context, { action: "booking.cancel.bulk", entity: "Booking", entityId: null, summary: `Cancelled ${result.count} upcoming booking${result.count === 1 ? "" : "s"} for phone …${key.slice(-4)}`, details: { phoneKey: key, bookingIds: bookings.map((booking: any) => booking.id) } });
   return { cancelled: result.count };
 };
+
+// ---- Booking views (U11, F-11, T-13) ------------------------------------------------------------
+const BOOKING_STATUSES = ["CONFIRMED", "CHECKED_IN", "COMPLETED", "CANCELLED", "NO_SHOW"];
+const BOOKINGS_PAGE_SIZE = 25;
+const MAX_RANGE_DAYS = 366;
+
+// Staff search over any date range: name or phone search, status filter, 25 per page.
+export const listBookings = async (args: any, context: any) => {
+  requireStaff(context);
+  const settings = await getSettings(context);
+  const todayKey = dateKeyInZone(new Date(), settings.timeZone);
+  const from = String(args?.from || todayKey);
+  const to = String(args?.to || from);
+  if (![from, to].every((key) => /^\d{4}-\d{2}-\d{2}$/.test(key) && !Number.isNaN(dayFromKey(key).getTime()))) throw new HttpError(400, "Choose valid dates.");
+  if (to < from) throw new HttpError(400, "The end date must be on or after the start date.");
+  if ((dayFromKey(to).getTime() - dayFromKey(from).getTime()) / 864e5 > MAX_RANGE_DAYS) throw new HttpError(400, "Choose a range of one year or less.");
+  const status = String(args?.status ?? "all");
+  if (status !== "all" && !BOOKING_STATUSES.includes(status)) throw new HttpError(400, "Choose a valid status.");
+  const search = String(args?.search ?? "").trim().slice(0, 80);
+  const page = Math.max(1, Math.min(1000, Math.floor(Number(args?.page) || 1)));
+
+  const where: any = { bookingDay: { gte: dayFromKey(from), lte: dayFromKey(to) } };
+  if (status !== "all") where.status = status;
+  if (search) {
+    const digits = search.replace(/\D/g, "");
+    where.OR = [
+      { name: { contains: search, mode: "insensitive" } },
+      ...(digits.length >= 3 ? [{ phoneKey: { contains: digits.slice(-10) } }] : []),
+      ...(/^[0-9a-f]{4,8}$/i.test(search) ? [{ id: { startsWith: search.toLowerCase() } }] : []),
+    ];
+  }
+  const [total, bookings] = await Promise.all([
+    context.entities.Booking.count({ where }),
+    context.entities.Booking.findMany({
+      where,
+      orderBy: [{ bookingDay: "asc" }, { startTime: "asc" }, { createdAt: "asc" }],
+      skip: (page - 1) * BOOKINGS_PAGE_SIZE,
+      take: BOOKINGS_PAGE_SIZE,
+      include: { visit: true },
+    }),
+  ]);
+  return {
+    bookings: bookings.map((booking: any) => ({ ...booking, serviceRate: asNumber(booking.serviceRate), visit: booking.visit ?? null })),
+    total,
+    page,
+    pageSize: BOOKINGS_PAGE_SIZE,
+    from,
+    to,
+  };
+};

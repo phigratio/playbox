@@ -22,7 +22,7 @@ The order is risk first: production exposure, then revenue and integrity, then s
 - [x] **T-10** One capacity model covering walk-ins, bookings, and active visits (Q11, Q12, U19, F-13).
 - [x] **T-11** Check-in only on the booking day; `NO_SHOW` status (Q15, F-10).
 - [x] **T-12** UI fixes: reset forms after success, customer sign-out on `/admin`, accurate open-days text, confirm before check-out, "still to check in" count, booking table service cell spacing (U03–U05, U20, U22, U25).
-- [ ] **T-13** Booking views: date range, search, pagination, past bookings (U11, F-11).
+- [x] **T-13** Booking views: date range, search, pagination, past bookings (U11, F-11).
 - [ ] **T-14** Venue-wide player capacity (Q13).
 - [ ] **T-15** Billing policy settings (grace period and increment), after confirming with the owner (Q14).
 - [ ] **T-16** Typed operations with zod validation; add `tsc` and the audit to CI; run CI on PRs (U15).

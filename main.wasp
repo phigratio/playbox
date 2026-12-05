@@ -122,6 +122,11 @@ query getAdminOverview {
   entities: [CafeSettings, Booking, Visit, SnackItem, SnackOrder, CafeService]
 }
 
+query listBookings {
+  fn: import { listBookings } from "@src/server/operations",
+  entities: [CafeSettings, Booking, Visit]
+}
+
 action createPhoneBooking {
   fn: import { createPhoneBooking } from "@src/server/operations",
   entities: [CafeSettings, Booking, Visit, CafeService, AuditLog]

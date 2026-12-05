@@ -10,6 +10,7 @@ import {
   getAdminOverview,
   getAvailableSlots,
   listAuditLog,
+  listBookings,
   listTeam,
   markVisitPaid,
   saveCafeService,
@@ -111,6 +112,17 @@ export default function AdminDashboard() {
   const resetPassword = useAction(resetUserPassword);
   const addMember = useAction(createTeamMember);
   const team = useQuery(listTeam, undefined, { enabled: isAdmin && tab === "team" });
+  // Bookings tab: date range, search, status, paging (T-13).
+  const addDays = (key: string, days: number) => { const date = new Date(`${key}T00:00:00Z`); date.setUTCDate(date.getUTCDate() + days); return date.toISOString().slice(0, 10); };
+  const [bookingFilter, setBookingFilter] = useState(() => ({ from: todayKey(), to: addDays(todayKey(), 13), status: "all", page: 1 }));
+  const [bookingSearch, setBookingSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => { setDebouncedSearch(bookingSearch.trim()); setBookingFilter((current) => ({ ...current, page: 1 })); }, 300);
+    return () => clearTimeout(timer);
+  }, [bookingSearch]);
+  const bookingList = useQuery(listBookings, { ...bookingFilter, search: debouncedSearch }, { enabled: tab === "bookings" });
+  const setRange = (from: string, to: string) => setBookingFilter((current) => ({ ...current, from, to, page: 1 }));
   const [activityFilter, setActivityFilter] = useState("all");
   const [activityTake, setActivityTake] = useState(50);
   const activity = useQuery(listAuditLog, { category: activityFilter, take: activityTake }, { enabled: isAdmin && tab === "activity" });
@@ -253,7 +265,22 @@ export default function AdminDashboard() {
         </div>}
 
         {tab === "bookings" && <div className="admin-content split-content">
-          <section className="table-panel"><div className="panel-heading"><div><p className="eyebrow">Online + phone</p><h2>Reservations</h2></div><span className="count-pill">{data?.bookings?.length ?? 0}</span></div><BookingTable bookings={data?.bookings ?? []} onCheckIn={(bookingId) => void run(checkIn, { bookingId }, "Guest checked in.")} onCancel={(bookingId) => void run(setBookingStatus, { bookingId, status: "CANCELLED" }, "Booking cancelled.")} onNoShow={(bookingId) => void run(setBookingStatus, { bookingId, status: "NO_SHOW" }, "Marked as a no-show. The unit is free again.")} settings={settings} /></section>
+          <section className="table-panel"><div className="panel-heading"><div><p className="eyebrow">Online + phone</p><h2>Reservations</h2></div><span className="count-pill">{bookingList.data?.total ?? 0}</span></div>
+            <div className="booking-filters">
+              <div className="range-buttons" role="group" aria-label="Quick date ranges">
+                <button type="button" className="text-action" onClick={() => setRange(todayKey(settings?.timeZone), todayKey(settings?.timeZone))}>Today</button>
+                <button type="button" className="text-action" onClick={() => setRange(todayKey(settings?.timeZone), addDays(todayKey(settings?.timeZone), 13))}>Next 14 days</button>
+                <button type="button" className="text-action" onClick={() => setRange(addDays(todayKey(settings?.timeZone), -7), addDays(todayKey(settings?.timeZone), -1))}>Past 7 days</button>
+                <button type="button" className="text-action" onClick={() => setRange(addDays(todayKey(settings?.timeZone), -30), addDays(todayKey(settings?.timeZone), 90))}>Everything near</button>
+              </div>
+              <label>From<input type="date" value={bookingFilter.from} onChange={(event) => event.target.value && setBookingFilter({ ...bookingFilter, from: event.target.value, to: bookingFilter.to < event.target.value ? event.target.value : bookingFilter.to, page: 1 })} /></label>
+              <label>To<input type="date" value={bookingFilter.to} min={bookingFilter.from} onChange={(event) => event.target.value && setBookingFilter({ ...bookingFilter, to: event.target.value, page: 1 })} /></label>
+              <label>Status<select value={bookingFilter.status} onChange={(event) => setBookingFilter({ ...bookingFilter, status: event.target.value, page: 1 })}><option value="all">All</option><option value="CONFIRMED">Confirmed</option><option value="CHECKED_IN">Checked in</option><option value="COMPLETED">Completed</option><option value="CANCELLED">Cancelled</option><option value="NO_SHOW">No-show</option></select></label>
+              <label className="booking-search">Search<input type="search" value={bookingSearch} onChange={(event) => setBookingSearch(event.target.value)} placeholder="Name, phone, or reference" maxLength={80} /></label>
+            </div>
+            {bookingList.error ? <p className="empty-note">{bookingList.error.message}</p> : bookingList.isLoading ? <p className="empty-note">Loading bookings…</p> : <BookingTable bookings={bookingList.data?.bookings ?? []} onCheckIn={(bookingId) => void run(checkIn, { bookingId }, "Guest checked in.")} onCancel={(bookingId) => void run(setBookingStatus, { bookingId, status: "CANCELLED" }, "Booking cancelled.")} onNoShow={(bookingId) => void run(setBookingStatus, { bookingId, status: "NO_SHOW" }, "Marked as a no-show. The unit is free again.")} settings={settings} />}
+            {(bookingList.data?.total ?? 0) > (bookingList.data?.pageSize ?? 25) && <div className="pager"><button type="button" className="text-action" disabled={bookingFilter.page <= 1} onClick={() => setBookingFilter({ ...bookingFilter, page: bookingFilter.page - 1 })}>← Previous</button><span>{(bookingFilter.page - 1) * bookingList.data!.pageSize + 1}–{Math.min(bookingFilter.page * bookingList.data!.pageSize, bookingList.data!.total)} of {bookingList.data!.total}</span><button type="button" className="text-action" disabled={bookingFilter.page * bookingList.data!.pageSize >= bookingList.data!.total} onClick={() => setBookingFilter({ ...bookingFilter, page: bookingFilter.page + 1 })}>Next →</button></div>}
+          </section>
           <section className="form-panel"><div className="panel-heading"><div><p className="eyebrow">Phone / counter</p><h2>Book a slot</h2></div><CalendarDays size={19} /></div>
             <form className="stack-form" onSubmit={(event) => submit(addPhoneBooking, "Phone booking added.", () => setPhoneBooking((current) => ({ ...current, name: "", phone: "", startTime: "", notes: "" })))(event, phoneBooking)}>
               <label>Guest name<input required minLength={2} maxLength={80} value={phoneBooking.name} onChange={(event) => setPhoneBooking({ ...phoneBooking, name: event.target.value })} /></label>

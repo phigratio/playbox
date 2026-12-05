@@ -54,7 +54,7 @@
 | U08 | Availability errors (e.g. party larger than capacity) show as "No open slots" instead of the reason | Low | Open |
 | U09 | Adding a snack reads the `<select>` through `document.getElementById` instead of React state | Low | Open |
 | U10 | Many 8–9 px font sizes in the admin UI hurt legibility and accessibility (WCAG 1.4.4) | Medium | Open |
-| U11 | Bookings list is capped at 50 upcoming, with no past bookings, date filter, or search | Medium | Open (T-13) |
+| U11 | Bookings list is capped at 50 upcoming, with no past bookings, date filter, or search | Medium | **Fixed** (T-13): Bookings tab has a date range (quick ranges include past days), search by name, phone, or reference, a status filter, and 25-per-page paging |
 | U12 | The weekly revenue window starts at UTC midnight, not cafe-local midnight, and filters by check-in while charting by check-out | Low | Open |
 | U13 | `src/client/LoginPage.tsx` is unused (dead code) | Info | Open |
 | U14 | The `settings` object in `scripts/api-smoke.mjs` has a duplicate `currency` key | Info | **Fixed** (T-04) |

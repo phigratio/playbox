@@ -95,6 +95,31 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     const n = await notice(page); await shot(page, "bookings");
     if (n.error) throw new Error(n.text);
   });
+  await check("bookings: search, status filter, and past range (T-13)", async () => {
+    const phone = `+8801${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`;
+    const form = page.locator("form.stack-form").first();
+    await form.locator("label:has-text('Guest name') input").fill(`E2E Search ${RUN}`);
+    await form.locator("label:has-text('Phone') input[type=tel]").fill(phone);
+    const tomorrow = new Date(Date.now() + 6 * 3600e3 + 86400e3).toISOString().slice(0, 10);
+    await form.locator("input[type=date]").fill(tomorrow);
+    await page.waitForFunction(() => document.querySelectorAll("form.stack-form label select")[1]?.options.length > 1, null, { timeout: 10000 });
+    const sel = form.locator("label:has-text('Available time') select");
+    await sel.selectOption(await sel.locator("option").nth(1).getAttribute("value"));
+    await form.locator("button[type=submit]").click();
+    const n = await notice(page); if (n.error) throw new Error(n.text);
+    await page.fill(".booking-search input", phone.slice(-6));
+    await page.waitForFunction((name) => { const rows = [...document.querySelectorAll(".booking-table tbody tr")]; return rows.length === 1 && rows[0].innerText.includes(name); }, `E2E Search ${RUN}`, { timeout: 8000 });
+    await page.fill(".booking-search input", `E2E Search ${RUN}`);
+    await page.selectOption(".booking-filters select", "CANCELLED");
+    await page.waitForFunction(() => !document.querySelector(".booking-table tbody tr"), null, { timeout: 8000 });
+    await page.selectOption(".booking-filters select", "all");
+    await page.fill(".booking-search input", "");
+    await page.getByRole("button", { name: "Past 7 days" }).click();
+    await page.waitForTimeout(800);
+    await shot(page, "bookings-past");
+    await page.getByRole("button", { name: "Next 14 days" }).click();
+    await page.waitForSelector(".booking-table tbody tr");
+  });
   await check("bookings: invalid phone shows error-styled notice", async () => {
     const form = page.locator("form.stack-form").first();
     await form.locator("label:has-text('Guest name') input").fill("E2E Bad");

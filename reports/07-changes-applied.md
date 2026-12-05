@@ -155,3 +155,8 @@
 ## T-08 attempt: Wasp 0.23.0 (2026-12-06, reverted)
 - Built and passed every API suite, but React hydration error #418 on every visit to `/` in the production build. Root cause and next steps are in `05-improvements.md` §2.6. Reverted to 0.22.0; nothing from 0.23 is committed.
 - Kept: probe **Q11** now uses a 90-minute session. Between HH:00 and HH:14, a 60-minute walk-in window ends exactly at the next whole hour and never overlapped the booking, so the probe gave a false DEFECT.
+
+## T-13: booking views (2026-12-06)
+- **`listBookings`** (staff query): `from` and `to` (defaults to today, at most a 1-year range); `status` (all, confirmed, checked in, completed, cancelled, no-show); `search` matches the name (case-insensitive), the phone (by `phoneKey` digits, at least 3), or the 8-character booking reference the customer sees; 25 per page with `total`. Ordered by day, time, then creation.
+- **Bookings tab:** quick ranges (Today, Next 14 days, Past 7 days, Everything near = −30 to +90 days), From and To dates, a status select, debounced search, a total count, and Previous/Next paging. The overview keeps its own lightweight list.
+- **Tests:** `scripts/bookings-check.mjs` (new): disjoint pages, status filter, reference search, invalid range, over-long range, bad status, anonymous and customer access refused. e2e adds a phone booking, finds it by the last 6 phone digits, checks the CANCELLED filter hides it, and switches ranges (30/30).

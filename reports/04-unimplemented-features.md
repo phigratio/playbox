@@ -14,7 +14,7 @@ Compared against what the README advertises and what a gaming-cafe booking and P
 | F-08 | **Void or remove snack lines; discounts; void or refund bills** | Snack charges can't be corrected | P2 |
 | F-09 | **Payment method and amount tendered** (cash, card, bKash/Nagad), receipts, printing | Only `UNPAID`/`PAID` | P2 |
 | F-10 | **No-show handling** (`NO_SHOW` status, auto-release after a grace period) | **Mostly done (T-11):** `NO_SHOW` status; staff mark it after the start time; overdue confirmed bookings from the past week stay listed and highlighted. Not done: automatic release after a grace period (needs a Wasp job). The `WALK_IN` enum value is still unused | P2 |
-| F-11 | **Booking management views**: past bookings, date picker, search by name or phone, pagination | 50 upcoming only | P2 |
+| F-11 | **Booking management views**: past bookings, date picker, search by name or phone, pagination | **Done (T-13)**; staff can also search by the customer's booking reference (part of F-06) | P2 |
 | F-12 | **Reports**: custom date range, CSV export, daily cash-up / Z-report | Fixed 7-day window | P2 |
 | F-13 | **Capacity coordination** between walk-ins, bookings, and venue player capacity | **Service units done (T-10)**: one model for bookings, walk-ins, and guests on the floor. Venue-wide player capacity is still T-14 (Q13) | P2 |
 | F-14 | **Variable booking length** (e.g. 2 hours of PS5) | Always the service's default duration | P3 |
