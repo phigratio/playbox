@@ -315,6 +315,26 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
 {
   const { ctx, page } = await newPage("customer");
   await check("customer login", () => login(page, env.PLAYBOX_SEED_CUSTOMER_EMAIL, env.PLAYBOX_SEED_CUSTOMER_PASSWORD));
+  await check("customer books while signed in, sees it in My bookings, cancels it (T-20)", async () => {
+    await page.goto(`${BASE}/book`);
+    await page.waitForSelector(".booking-account-note");
+    await page.fill('input[type="date"]', BOOK_DAY);
+    await page.waitForSelector(".slot-button", { timeout: 10000 });
+    await page.locator(".slot-button").last().click();
+    await page.fill('input[autocomplete="name"]', `E2E Customer ${RUN}`);
+    await page.fill('input[autocomplete="tel"]', `+8801${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`);
+    await page.click(".submit-booking");
+    await page.waitForSelector(".booking-notice.success", { timeout: 10000 });
+    const ref = (await page.locator(".booking-notice.success strong").innerText()).replace("Ref", "").trim();
+    await page.goto(`${BASE}/account`);
+    const item = page.locator(".my-bookings li", { hasText: `Ref ${ref}` });
+    await item.waitFor({ timeout: 10000 });
+    if (!(await item.innerText()).toLowerCase().includes("confirmed")) throw new Error("new booking not listed as confirmed");
+    await item.getByRole("button", { name: "Cancel" }).click();
+    await page.waitForSelector(".my-bookings .booking-notice.success", { timeout: 8000 });
+    await page.waitForFunction((r) => [...document.querySelectorAll(".my-bookings li")].some((li) => li.innerText.includes(`Ref ${r}`) && li.innerText.toLowerCase().includes("cancelled")), ref, { timeout: 8000 });
+    await shot(page, "my-bookings");
+  });
   await check("customer on /admin sees staff sign-in required", async () => { await page.goto(`${BASE}/admin`); await page.waitForSelector("text=Staff sign-in required", { timeout: 10000 }); await shot(page, "admin"); });
   await check("customer on /admin can sign out (U04)", async () => {
     await page.getByRole("button", { name: /Sign out/ }).click();

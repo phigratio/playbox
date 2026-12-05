@@ -5,6 +5,7 @@ import { useAction, useQuery } from "wasp/client/operations";
 import { createBooking, getAvailableSlots, getPublicCafeData } from "wasp/client/operations";
 import { ArrowLeft, ArrowUpRight, Check, Clock3 } from "lucide-react";
 import { Turnstile, turnstileSiteKey } from "./Turnstile";
+import { useAuth } from "wasp/client/auth";
 
 const todayKey = (timeZone = "Asia/Dhaka") => {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
@@ -27,6 +28,7 @@ export default function BookingPage() {
   const [turnstileReset, setTurnstileReset] = useState(0);
   const onTurnstileToken = useCallback((token: string) => setTurnstileToken(token), []);
   const cafe = useQuery(getPublicCafeData);
+  const { data: user } = useAuth();
   const services = cafe.data?.services ?? [];
   const selectedService = services.find((service: any) => service.id === serviceId) ?? services[0];
   const availability = useQuery(getAvailableSlots, { date, partySize, serviceId, units });
@@ -81,6 +83,7 @@ export default function BookingPage() {
             <label>Your name<input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" minLength={2} maxLength={80} required placeholder="Name for the booking" /></label>
             <label>Phone number<input value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" type="tel" minLength={6} maxLength={32} required placeholder="Best number to reach you" /></label>
           </div>
+          {user && <p className="booking-account-note">Signed in: this booking will appear in <a href="/account">My bookings</a>, where you can cancel it.</p>}
           <Turnstile onToken={onTurnstileToken} resetKey={turnstileReset} />
           {notice && <p className={`booking-notice ${reference ? "success" : "error"}`} role="status">{reference && <Check size={17} />} {notice}{reference && <strong> Ref {reference}</strong>}</p>}
           <button className="button button-primary submit-booking" type="submit" disabled={!selectedTime || !availability.data?.slots?.some((slot: any) => slot.startTime === selectedTime) || (!!turnstileSiteKey && !turnstileToken)}>{reference ? "Book another slot" : "Confirm booking"}<ArrowUpRight size={17} /></button>

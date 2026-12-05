@@ -42,6 +42,7 @@
 | Q29 | Snack lines couldn't be removed from a tab | DEFECT | ok | Low | **Fixed** (T-19): void on open tabs only |
 | Q30 | No discounts | DEFECT | ok | Low | **Fixed** (T-19): reason required, staff cap 25%, locked after payment |
 | Q31 | Payment method not recorded | DEFECT | ok | Low | **Fixed** (T-19) |
+| Q32 | Customers couldn't see or cancel their bookings (control: can't cancel someone else's) | DEFECT | ok | Low | **Fixed** (T-20) |
 | Q21 | Re-confirming a cancelled booking skips the capacity check, so a full slot is overbooked | DEFECT | ok | Medium | **Fixed** (T-04) |
 | Q22 | **Checking out a guest who came from a booking fails with a 500** (`Booking` missing from `checkOutGuest` entities in `main.wasp`) | DEFECT | ok | **High** | **Fixed** (T-04) |
 

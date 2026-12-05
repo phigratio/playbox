@@ -193,6 +193,16 @@ query getReceipt {
   entities: [CafeSettings, Visit, SnackOrder]
 }
 
+query getMyBookings {
+  fn: import { getMyBookings } from "@src/server/operations",
+  entities: [CafeSettings, Booking]
+}
+
+action cancelMyBooking {
+  fn: import { cancelMyBooking } from "@src/server/operations",
+  entities: [CafeSettings, Booking, AuditLog]
+}
+
 action updateBookingStatus {
   fn: import { updateBookingStatus } from "@src/server/operations",
   entities: [CafeSettings, CafeService, Booking, Visit, AuditLog]

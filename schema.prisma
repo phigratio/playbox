@@ -47,6 +47,7 @@ model User {
   disabledAt DateTime?
   // Set when an admin creates the account or resets its password; cleared when the user picks their own.
   mustChangePassword Boolean @default(false)
+  bookings  Booking[]
 }
 
 model CafeSettings {
@@ -97,10 +98,14 @@ model Booking {
 
   // Last 10 digits of the phone number, so "+880 1712-345678" and "01712345678" match (T-09).
   phoneKey   String?
+  // Set when a signed-in customer books online, so they can see and cancel it (T-20, F-05).
+  userId     String?
+  user       User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([bookingDay, status])
   @@index([phone])
   @@index([phoneKey, bookingDay])
+  @@index([userId, bookingDay])
 }
 
 model Visit {

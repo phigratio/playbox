@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from "react";
 import { logout, useAuth } from "wasp/client/auth";
-import { changeOwnPassword, useAction } from "wasp/client/operations";
+import { cancelMyBooking, changeOwnPassword, getMyBookings, useAction, useQuery } from "wasp/client/operations";
 import { ArrowLeft, KeyRound, LogOut } from "lucide-react";
 
 // Any signed-in user can change their password here. Admins and staff reach it from the console.
 export default function AccountPage() {
   const { data: user } = useAuth();
   const changePassword = useAction(changeOwnPassword);
+  const myBookings = useQuery(getMyBookings);
+  const cancelBooking = useAction(cancelMyBooking);
+  const [bookingMessage, setBookingMessage] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [form, setForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
   const [message, setMessage] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -50,6 +53,21 @@ export default function AccountPage() {
           {message && <p className={`booking-notice ${message.tone}`} role={message.tone === "error" ? "alert" : "status"}>{message.text}</p>}
           <button className="button button-primary" type="submit" disabled={saving}><KeyRound size={16} /> {saving ? "Saving…" : "Change password"}</button>
         </form>
+        <section className="my-bookings" aria-labelledby="my-bookings-title">
+          <h2 id="my-bookings-title">My bookings</h2>
+          {bookingMessage && <p className={`booking-notice ${bookingMessage.tone}`} role={bookingMessage.tone === "error" ? "alert" : "status"}>{bookingMessage.text}</p>}
+          {myBookings.isLoading ? <p className="form-hint">Loading…</p> : (myBookings.data?.bookings ?? []).length ? <ul>{myBookings.data!.bookings.map((booking: any) => <li key={booking.id} className={booking.upcoming ? "" : "past"}>
+            <div><strong>{booking.serviceName}</strong><small>{new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${booking.date}T00:00:00Z`))} · {booking.startTime} · {booking.partySize} {booking.partySize === 1 ? "player" : "players"} · Ref {booking.reference}</small></div>
+            <span className={`booking-status ${booking.status.toLowerCase()}`}>{booking.status.replace("_", " ").toLowerCase()}</span>
+            {booking.canCancel && <button type="button" className="cancel-action" onClick={async () => {
+              if (!window.confirm(`Cancel your ${booking.serviceName} booking at ${booking.startTime}?`)) return;
+              setBookingMessage(null);
+              try { await cancelBooking({ bookingId: booking.id }); setBookingMessage({ text: "Booking cancelled.", tone: "success" }); }
+              catch (caught) { setBookingMessage({ text: caught instanceof Error ? caught.message : "Could not cancel.", tone: "error" }); }
+            }}>Cancel</button>}
+          </li>)}</ul> : <p className="form-hint">Bookings you make while signed in will show up here. <a href="/book">Book a slot</a></p>}
+          <p className="form-hint">You can cancel online until an hour before your booking. After that, please call{myBookings.data?.phone ? ` ${myBookings.data.phone}` : " the cafe"}.</p>
+        </section>
         <div className="account-links">
           {isStaff ? <a href="/admin"><ArrowLeft size={15} /> Back to cafe operations</a> : <a href="/"><ArrowLeft size={15} /> Back to Playbox</a>}
           <button type="button" onClick={() => void logout()}><LogOut size={15} /> Sign out</button>

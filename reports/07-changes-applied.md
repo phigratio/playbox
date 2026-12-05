@@ -206,3 +206,10 @@
 - **`getReceipt`** (staff) and the **`/receipt/:visitId`** page: cafe header, reference, times, service line with billed duration, snack lines, discount line, total, "Paid by bKash · time", and print styles (the Print button is hidden on paper).
 - **Floor & bills:** × on each snack chip (with confirmation); each unpaid bill has Receipt, Discount (inline amount and reason form), a payment-method select, and Paid; a "Recently paid" list with receipt links.
 - **Tests:** probes Q29–Q31. e2e runs walk-in → 2 snacks → void 1 → check out → discount 20 → bKash → receipt shows the discount line, "Paid by bKash", and the service (32/32).
+
+## T-20: customer accounts (2026-12-06)
+- **Schema** (`migrations/20261207040000_booking_user`): `Booking.userId` (FK to `User`, `ON DELETE SET NULL`) with a `(userId, bookingDay)` index.
+- `createBooking` links the booking to the signed-in, active user (online bookings only; staff phone bookings aren't linked).
+- **`getMyBookings`** (any signed-in user): the user's last 50 bookings with reference, status, `upcoming`, and `canCancel`. **`cancelMyBooking`**: only the owner (other people's bookings get the same 404 as a missing one, so ids can't be probed), only `CONFIRMED`, and only until `SELF_CANCEL_CUTOFF_MINUTES` (60) before the start. Audited as `booking.cancel.self`; the slot frees up immediately.
+- **UI:** `/account` → **My bookings** (status badge, Cancel with confirmation, cutoff note with the cafe phone). The booking page tells signed-in customers the booking will appear there.
+- **Tests:** probe Q32 (linking, own cancel works, another customer's cancel is refused). e2e: customer books → finds it by reference under My bookings → cancels → sees "cancelled" (33/33).

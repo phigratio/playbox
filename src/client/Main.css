@@ -18,3 +18,14 @@
 /* T-12 UI fixes */
 .button:disabled{opacity:.55;cursor:not-allowed;transform:none}
 .admin-error-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+
+/* My bookings (T-20) */
+.my-bookings{margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}
+.my-bookings h2{margin:0 0 10px;font-family:"Barlow Condensed",sans-serif;font-size:24px}
+.my-bookings ul{display:grid;gap:0;margin:0 0 10px;padding:0;list-style:none}
+.my-bookings li{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #eceee8}
+.my-bookings li.past{opacity:.6}
+.my-bookings li strong{display:block;font-size:13px}
+.my-bookings li small{display:block;margin-top:2px;color:var(--muted);font-size:11px}
+.booking-account-note{margin:14px 0 0;color:var(--muted);font-size:12px}
+.booking-account-note a{color:var(--blue);font-weight:700}

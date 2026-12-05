@@ -1,5 +1,5 @@
 import { HttpError } from "wasp/server";
-import { requireAdmin, requireStaff } from "./access";
+import { requireAdmin, requireStaff, requireUser } from "./access";
 import { audit, changedFields } from "./audit";
 import { withExclusiveLock } from "./db";
 import { bookingInputSchema, parseInput, slotQuerySchema, type BookingInput, type SlotQuery } from "./schemas";
@@ -291,6 +291,8 @@ async function createBookingRecord(args: any, context: any, source: "ONLINE" | "
         name,
         phone,
         phoneKey: key,
+        // Signed-in customers' online bookings are linked to their account (T-20).
+        userId: source === "ONLINE" && context.user && !context.user.disabled ? context.user.id : null,
         bookingDay: day,
         startTime,
         partySize,
@@ -897,4 +899,60 @@ export const getReceipt = async (args: any, context: any) => {
     cafe: { brandName: settings.brandName, address: settings.address, phone: settings.phone, currency: settings.currency, timeZone: settings.timeZone },
     visit: { ...presentVisit(visit), discountAmount: visit.discountAmount == null ? null : asNumber(visit.discountAmount), reference: visit.id.slice(0, 8).toUpperCase() },
   };
+};
+
+// ---- Customer self-service (T-20, F-05) ------------------------------------------------------------
+// Customers may cancel their own booking until this many minutes before it starts.
+export const SELF_CANCEL_CUTOFF_MINUTES = 60;
+
+export const getMyBookings = async (_args: unknown, context: any) => {
+  const user = requireUser(context);
+  const settings = await getSettings(context);
+  const todayKey = dateKeyInZone(new Date(), settings.timeZone);
+  const bookings = await context.entities.Booking.findMany({
+    where: { userId: user.id },
+    orderBy: [{ bookingDay: "desc" }, { startTime: "desc" }],
+    take: 50,
+  });
+  const nowMinutes = clockMinutesInZone(new Date(), settings.timeZone);
+  return {
+    timeZone: settings.timeZone,
+    currency: settings.currency,
+    phone: settings.phone,
+    bookings: bookings.map((booking: any) => {
+      const day = dayLabel(booking.bookingDay);
+      const minutesUntil = (dayFromKey(day).getTime() - dayFromKey(todayKey).getTime()) / 60000 + clockToMinutes(booking.startTime) - nowMinutes;
+      return {
+        id: booking.id,
+        reference: booking.id.slice(0, 8).toUpperCase(),
+        serviceName: booking.serviceName,
+        units: booking.units,
+        partySize: booking.partySize,
+        date: day,
+        startTime: booking.startTime,
+        durationMinutes: booking.durationMinutes,
+        status: booking.status,
+        upcoming: minutesUntil > 0,
+        canCancel: booking.status === "CONFIRMED" && minutesUntil >= SELF_CANCEL_CUTOFF_MINUTES,
+      };
+    }),
+  };
+};
+
+export const cancelMyBooking = async (args: any, context: any) => {
+  const user = requireUser(context);
+  const id = String(args?.bookingId ?? "");
+  const booking = await context.entities.Booking.findUnique({ where: { id } });
+  // Same answer for "not yours" and "doesn't exist", so booking ids can't be probed.
+  if (!booking || booking.userId !== user.id) throw new HttpError(404, "Booking not found.");
+  if (booking.status !== "CONFIRMED") throw new HttpError(409, "This booking can no longer be cancelled.");
+  const settings = await getSettings(context);
+  const now = new Date();
+  const minutesUntil = (dayFromKey(dayLabel(booking.bookingDay)).getTime() - dayFromKey(dateKeyInZone(now, settings.timeZone)).getTime()) / 60000 + clockToMinutes(booking.startTime) - clockMinutesInZone(now, settings.timeZone);
+  if (minutesUntil < SELF_CANCEL_CUTOFF_MINUTES) {
+    throw new HttpError(409, `Bookings can be cancelled online until ${SELF_CANCEL_CUTOFF_MINUTES} minutes before they start. Please call the cafe.`);
+  }
+  const updated = await context.entities.Booking.update({ where: { id }, data: { status: "CANCELLED" } });
+  await audit(context, { action: "booking.cancel.self", entity: "Booking", entityId: id, summary: `Customer cancelled: ${booking.name}, ${booking.serviceName}, ${dayLabel(booking.bookingDay)} ${booking.startTime}` });
+  return { id: updated.id, status: updated.status };
 };
