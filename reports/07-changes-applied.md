@@ -90,3 +90,11 @@
   - Fails open (logs and continues) if the throttle table can't be reached.
 - **Tests:** `scripts/ratelimit-check.mjs` (new): IP limit, per-account lockout across IPs, count reset on success, booking limit. `scripts/api-smoke.mjs` unit-checks the IP trust rules and the token bucket. `scripts/test-client-ip.mjs` (new) gives test requests distinct client IPs. `e2e-browser.mjs` injects one per browser context, on API requests only.
 - **Verified:** ratelimit-check all pass; the login form shows the lockout message; race-check, team-check, smoke, probes, and e2e 27/27 (twice) still pass.
+
+## T-07: audit log and Activity tab (2026-12-06)
+- **Schema:** `AuditLog` (`migrations/20261206230000_add_audit_log`): actor id, email, and role; dotted `action`; `entity` and `entityId`; a one-line `summary`; JSON `details`; indexes on time, entity, and action.
+- **`src/server/audit.ts`** (new): `audit(context, entry, entities)` writes through the transaction-bound delegate inside `withExclusiveLock`, so a rolled-back booking or check-in leaves no row. When an operation forgot to declare `AuditLog` it falls back to the global client, and it skips entirely with test stubs. `changedFields()` produces from/to diffs.
+- **`src/server/db.ts`** (new): `withExclusiveLock` and `usesRealDb`, moved out of `operations.ts`.
+- **Logged:** `booking.create.online|phone`, `booking.cancel|confirm`, `visit.checkin.booking|walkin`, `visit.snack`, `visit.checkout` (bill breakdown), `visit.paid` (amount), `settings.update` (changed fields only; unchanged saves write nothing), `service.create|update`, `snack.create|update`, `user.role|disable|enable|passwordReset|create|passwordChange`, `auth.login` (staff and admin, via `onAfterLogin`), and `auth.lockout` (with client IP, from the rate-limit middleware). Passwords are never recorded.
+- **UI:** admin **Activity** tab: newest first, colour-coded by area, a category filter, and "Show older". Switching tabs now clears stale notices and the one-time password box.
+- **Tests:** probe Q23 (a staff and admin flow must produce the expected audit actions, each with an actor). e2e step checks this run's actions appear with the admin as actor and that the filter works (28/28). In the real DB, all 18 action types were recorded with actors after the suites ran.

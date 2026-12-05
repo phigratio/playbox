@@ -8,6 +8,7 @@ import {
   createPhoneBooking,
   getAdminOverview,
   getAvailableSlots,
+  listAuditLog,
   listTeam,
   markVisitPaid,
   saveCafeService,
@@ -19,7 +20,7 @@ import {
   setUserDisabled,
   setUserRole,
 } from "wasp/client/operations";
-import { BarChart3, CalendarDays, Check, Clock3, Coffee, Gamepad2, KeyRound, LogOut, Plus, Save, Settings2, UserCog, UserRound, Users } from "lucide-react";
+import { BarChart3, CalendarDays, Check, Clock3, Coffee, Gamepad2, History, KeyRound, LogOut, Plus, Save, Settings2, UserCog, UserRound, Users } from "lucide-react";
 import "./Admin.css";
 import "./AdminMobile.css";
 import "./ServiceAdmin.css";
@@ -31,7 +32,19 @@ const tabs = [
   { key: "services", label: "Services & rates", icon: Gamepad2 },
   { key: "setup", label: "Cafe setup", icon: Settings2 },
   { key: "team", label: "Team", icon: UserCog },
+  { key: "activity", label: "Activity", icon: History },
 ];
+
+const activityFilters = [
+  { key: "all", label: "Everything" },
+  { key: "bookings", label: "Bookings" },
+  { key: "floor", label: "Floor & bills" },
+  { key: "menu", label: "Services & menu" },
+  { key: "settings", label: "Cafe setup" },
+  { key: "team", label: "Team & sign-ins" },
+];
+
+const activityTime = (value: Date | string, timeZone = "Asia/Dhaka") => new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(value));
 
 const todayKey = (timeZone = "Asia/Dhaka") => {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
@@ -95,6 +108,9 @@ export default function AdminDashboard() {
   const resetPassword = useAction(resetUserPassword);
   const addMember = useAction(createTeamMember);
   const team = useQuery(listTeam, undefined, { enabled: isAdmin && tab === "team" });
+  const [activityFilter, setActivityFilter] = useState("all");
+  const [activityTake, setActivityTake] = useState(50);
+  const activity = useQuery(listAuditLog, { category: activityFilter, take: activityTake }, { enabled: isAdmin && tab === "activity" });
   const [memberDraft, setMemberDraft] = useState({ email: "", role: "STAFF" });
   // A one-time password is shown once, right after it is created, and never fetched again.
   const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
@@ -172,7 +188,7 @@ export default function AdminDashboard() {
         <a className="brand-mark" href="/">PLAYBOX<span>+</span></a>
         <p className="sidebar-label">Cafe operations</p>
         <nav className="admin-nav" aria-label="Cafe operations">
-          {visibleTabs.map(({ key, label, icon: Icon }) => <button type="button" key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}><Icon size={18} />{label}</button>)}
+          {visibleTabs.map(({ key, label, icon: Icon }) => <button type="button" key={key} className={tab === key ? "active" : ""} onClick={() => { setTab(key); setNotice(null); setSecret(null); }}><Icon size={18} />{label}</button>)}
         </nav>
         <div className="sidebar-bottom"><a className="logout-button account-link" href="/account"><KeyRound size={16} />My account</a><span className="status-chip"><span className="live-dot" />Floor open</span><button className="logout-button" onClick={() => logout()}><LogOut size={16} />Sign out</button></div>
       </aside>
@@ -268,6 +284,13 @@ export default function AdminDashboard() {
             <form className="stack-form snack-form" onSubmit={(event) => submit(saveSnack, "Snack added to the menu.")(event, { ...snackDraft, price: Number(snackDraft.price), available: true })}><label>New item<input required minLength={2} value={snackDraft.name} onChange={(event) => setSnackDraft({ ...snackDraft, name: event.target.value })} placeholder="e.g. Iced coffee" /></label><div className="form-two"><label>Category<input required value={snackDraft.category} onChange={(event) => setSnackDraft({ ...snackDraft, category: event.target.value })} /></label><label>Price<input type="number" min="0" step="1" required value={snackDraft.price} onChange={(event) => setSnackDraft({ ...snackDraft, price: event.target.value })} /></label></div><button className="button button-dark" type="submit"><Plus size={16} /> Add menu item</button></form>
           </section>
         </div>}
+        {isAdmin && tab === "activity" && <div className="admin-content">
+          <section className="table-panel"><div className="panel-heading"><div><p className="eyebrow">Who did what</p><h2>Activity log</h2></div><select aria-label="Filter activity" className="activity-filter" value={activityFilter} onChange={(event) => { setActivityFilter(event.target.value); setActivityTake(50); }}>{activityFilters.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></div>
+            {activity.isLoading ? <p className="empty-note">Loading activity…</p> : (activity.data?.entries ?? []).length ? <ol className="activity-list">{activity.data!.entries.map((entry: any) => <li key={entry.id} className={`activity-row activity-${String(entry.action).split(".")[0]}`}><time dateTime={new Date(entry.createdAt).toISOString()}>{activityTime(entry.createdAt, settings?.timeZone)}</time><div><strong>{entry.summary}</strong><small>{entry.actorEmail ?? "Customer (online)"}{entry.actorRole ? ` · ${String(entry.actorRole).toLowerCase()}` : ""} · {entry.action}</small></div></li>)}</ol> : <p className="empty-note">Nothing recorded yet for this filter.</p>}
+            {activity.data?.hasMore && <button className="text-action activity-more" onClick={() => setActivityTake(activityTake + 50)}>Show older <span>↓</span></button>}
+          </section>
+        </div>}
+
         {isAdmin && tab === "team" && <div className="admin-content split-content">
           <section className="table-panel"><div className="panel-heading"><div><p className="eyebrow">Who can sign in</p><h2>Team and accounts</h2></div><span className="count-pill">{(team.data ?? []).filter((user: any) => !user.disabled).length} active</span></div>
             {secret && <div className="secret-box" role="status"><p><strong>One-time password for {secret.email}</strong></p><code>{secret.password}</code><p>Give it to them in person. It won't be shown again, and they'll be asked to change it after signing in.</p><button className="text-action" onClick={() => setSecret(null)}>I've handed it over</button></div>}

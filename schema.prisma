@@ -167,3 +167,21 @@ model LoginThrottle {
   lastFailureAt DateTime  @default(now())
   lockedUntil   DateTime?
 }
+
+// Who did what, for staff and admin actions, sign-ins, and lockouts (S-07, F-04, T-07).
+model AuditLog {
+  id         String   @id @default(uuid())
+  createdAt  DateTime @default(now())
+  actorId    String?
+  actorEmail String?
+  actorRole  String?
+  action     String
+  entity     String
+  entityId   String?
+  summary    String
+  details    Json?
+
+  @@index([createdAt])
+  @@index([entity, entityId])
+  @@index([action, createdAt])
+}

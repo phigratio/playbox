@@ -15,7 +15,7 @@
 | S-04 | Medium | Unauthenticated online booking with no throttling or per-phone cap, so capacity can be filled by a script (booking denial of service) | Partial: per-IP app limit (T-06); per-phone cap is T-09 |
 | S-05 | Medium | Booking race condition (check-then-insert without a lock) allows overbooking | **Fixed** (T-04) |
 | S-06 | Medium | Vulnerable dependency tree from Wasp 0.20.2 (nodemailer, react-router, zod, express-side libraries, dev-only critical vitest/tinypool) | Open |
-| S-07 | Medium | No audit trail for staff/admin actions (cancellations, payments, price changes) | Open |
+| S-07 | Medium | No audit trail for staff/admin actions (cancellations, payments, price changes) | **Fixed** (T-07) |
 | S-08 | Medium | Web app missing CSP, anti-framing, and HSTS; nginx `add_header` inheritance bug dropped headers on all JS/CSS | Fixed (needs deploy) |
 | S-09 | Medium | Roles only assigned at signup from an env allowlist; no demotion, user management, or deactivation | **Fixed** (T-03) |
 | S-10 | Low | SMTP not configured in production, so email verification and password reset can't work | Manual |
@@ -96,6 +96,7 @@ All of these come from the Wasp 0.20.2 SDK. **Fix (T-08):** upgrade Wasp to 0.26
 ### S-07: No audit trail (Medium)
 
 Cancelling bookings, marking bills paid, and changing prices or settings record no actor. In a cash business that makes theft or mistakes untraceable. **Fix (T-07):** add an `AuditLog` model (actor id and email, action, entity, entity id, JSON diff, timestamp), write it in each staff/admin action, and add an admin "Activity" tab.
+**Status: Fixed on `Ares` (T-07).** `AuditLog` table; `src/server/audit.ts` writes inside the same transaction as the change wherever the change is locked. Covered: bookings (online, phone, cancel, re-confirm), check-in (booking or walk-in), snack charges, check-out with bill, payment, settings (field diff), services and menu (create, update, show or hide with diff), team actions (role, deactivate or reactivate, reset, create, own password change), staff and admin sign-ins (`onAfterLogin`), and account lockouts. Passwords are never logged. The admin **Activity** tab filters by category and pages back 50 entries at a time. There's no retention limit yet (see F-04 notes).
 
 ### S-08: Web security headers (Medium, fixed)
 

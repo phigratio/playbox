@@ -16,7 +16,7 @@ The order is risk first: production exposure, then revenue and integrity, then s
 - [x] **T-04** Atomic booking with a transaction and advisory lock (S-05, Q10).
 - [x] **T-05** Unpaid bills ledger independent of the 7-day window (Q18, F-03).
 - [x] **T-06** App-level login and booking rate limiting plus per-account lockout (S-03, S-04).
-- [ ] **T-07** Audit log model, writes from every staff/admin action, Activity tab (S-07, F-04).
+- [x] **T-07** Audit log model, writes from every staff/admin action, Activity tab (S-07, F-04).
 - [ ] **T-08** Upgrade Wasp 0.20.2 → 0.26.x, re-run the audit, add Dependabot (S-06).
 - [ ] **T-09** Booking anti-spam: per-phone cap, optional Turnstile (S-04).
 - [ ] **T-10** One capacity model covering walk-ins, bookings, and active visits (Q11, Q12, U19, F-13).

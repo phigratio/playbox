@@ -33,7 +33,7 @@ function makeDb({ latency = 0 } = {}) {
   const db = {
     settings: { id: "default", brandName: "PLAYBOX", timeZone: "Asia/Dhaka", currency: "BDT", openingTime: "12:00", closingTime: "23:00", openDays: "0,1,2,3,4,5,6", slotMinutes: 60, capacity: 32, phone: "" },
     services: [{ id: "default-ps5", name: "PS5 station", billingUnit: "HOURLY", price: 250, durationMinutes: 60, capacity: 1, active: true }],
-    bookings: [], visits: [], snacks: [], orders: [], writes: [],
+    bookings: [], visits: [], snacks: [], orders: [], writes: [], audit: [],
   };
   const wait = () => (latency ? sleep(latency) : undefined);
   const matchDate = (value, cond) => !cond || (cond.gte ? value >= cond.gte : true);
@@ -62,8 +62,9 @@ function makeDb({ latency = 0 } = {}) {
     },
     SnackItem: { findMany: async () => db.snacks, findUnique: async () => null, create: async ({ data }) => data },
     SnackOrder: { create: async ({ data }) => { db.orders.push(data); return data; } },
+    AuditLog: { create: async ({ data }) => { db.audit.push(data); return data; } },
   };
-  return { db, anon: { user: null, entities }, staff: { user: { role: "STAFF" }, entities }, admin: { user: { role: "ADMIN" }, entities } };
+  return { db, anon: { user: null, entities }, staff: { user: { id: "u-staff", email: "staff@qa.test", role: "STAFF" }, entities }, admin: { user: { id: "u-admin", email: "admin@qa.test", role: "ADMIN" }, entities } };
 }
 
 const base = { name: "QA Guest", phone: "+8801700000000", date: tomorrow, startTime: "12:00", partySize: 2, serviceId: "default-ps5", units: 1 };
@@ -92,6 +93,7 @@ const probes = {
   "Q19 customer role blocked from staff console (control)": async () => { const { db, ...c } = makeDb(); return accepted(() => ops.getAdminOverview(undefined, { ...c.anon, user: { role: "CUSTOMER" } })); },
   "Q20 staff blocked from admin settings (control)": async () => { const { staff } = makeDb(); return accepted(() => ops.updateCafeSettings(settingsArgs, staff)); },
   "Q22 checking out a booked guest fails (Booking entity not declared)": async () => { const { anon, staff, db } = makeDb(); db.bookings.push({ id: "bk-t", serviceId: "default-ps5", serviceName: "PS5", serviceRate: 250, billingUnit: "HOURLY", units: 1, name: "Booked guest", phone: "01700000000", partySize: 1, bookingDay: new Date(`${dhakaKey(0)}T00:00:00Z`), startTime: "22:00", durationMinutes: 60, status: "CONFIRMED" }); const v = await ops.checkInGuest({ bookingId: "bk-t" }, staff); const ok = await accepted(() => ops.checkOutGuest({ visitId: v.id }, staff)); return !ok || db.bookings[0].status !== "COMPLETED"; },
+  "Q23 staff and admin actions leave no audit trail": async () => { const { anon, staff, admin, db } = makeDb(); const b = await ops.createPhoneBooking(base, staff); await ops.updateBookingStatus({ bookingId: b.id, status: "CANCELLED" }, staff); const v = await ops.checkInGuest({ name: "Audit walk-in", partySize: 1, serviceId: "default-ps5", units: 1 }, staff); await ops.checkOutGuest({ visitId: v.id }, staff); await ops.markVisitPaid({ visitId: v.id }, staff); await ops.updateCafeSettings({ ...settingsArgs, capacity: 40 }, admin); const actions = db.audit.map((e) => e.action); const expected = ["booking.create.phone", "booking.cancel", "visit.checkin.walkin", "visit.checkout", "visit.paid", "settings.update"]; return !expected.every((a) => actions.includes(a)) || db.audit.some((e) => e.action !== "booking.create.online" && !e.actorEmail); },
   "Q21 re-confirming a cancelled booking overbooks a full slot": async () => { const { anon, staff } = makeDb(); const first = await ops.createBooking(base, anon); await ops.updateBookingStatus({ bookingId: first.id, status: "CANCELLED" }, staff); await ops.createBooking({ ...base, name: "Second" }, anon); return accepted(() => ops.updateBookingStatus({ bookingId: first.id, status: "CONFIRMED" }, staff)); },
 };
 

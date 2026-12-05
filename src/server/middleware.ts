@@ -57,7 +57,7 @@ function tooMany(res: Response, retryAfterSeconds: number, message: string) {
 
 const minutes = (seconds: number) => Math.max(1, Math.ceil(seconds / 60));
 
-async function recordLoginResult(email: string, status: number) {
+async function recordLoginResult(email: string, status: number, ip: string) {
   if (status === 200) {
     await prisma.loginThrottle.deleteMany({ where: { email } });
     return;
@@ -73,6 +73,11 @@ async function recordLoginResult(email: string, status: number) {
     create: { email, failures, lastFailureAt: now, lockedUntil: locked ? new Date(now.getTime() + LOCKOUT.lockMs) : null },
     update: { failures: locked ? 0 : failures, lastFailureAt: now, ...(locked ? { lockedUntil: new Date(now.getTime() + LOCKOUT.lockMs) } : {}) },
   });
+  if (locked) {
+    await prisma.auditLog.create({
+      data: { actorEmail: email, action: "auth.lockout", entity: "Auth", entityId: email, summary: `${email} locked for ${LOCKOUT.lockMs / MINUTE} minutes after ${LOCKOUT.maxFailures} failed sign-ins`, details: { ip } },
+    });
+  }
 }
 
 export async function rateLimit(req: Request, res: Response, next: NextFunction) {
@@ -93,7 +98,7 @@ export async function rateLimit(req: Request, res: Response, next: NextFunction)
           return tooMany(res, lockedFor, `Too many failed sign-in attempts for this account. Try again in ${minutes(lockedFor)} minute${minutes(lockedFor) === 1 ? "" : "s"}, or ask the owner to reset your password.`);
         }
         res.on("finish", () => {
-          recordLoginResult(email, res.statusCode).catch((error) => console.error("[rateLimit] could not record login result", error));
+          recordLoginResult(email, res.statusCode, clientIp(req)).catch((error) => console.error("[rateLimit] could not record login result", error));
         });
       }
     }

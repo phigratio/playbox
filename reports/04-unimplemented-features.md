@@ -7,7 +7,7 @@ Compared against what the README advertises and what a gaming-cafe booking and P
 | F-01 | **Password change and admin password reset** | **Done (T-03):** `/account` password change; admin reset with a one-time password; forced change after a temporary password | P1 |
 | F-02 | **Team / user management** (list users, change role, deactivate) | **Done (T-03):** Team tab: list, role, deactivate, reset, create member without email | P1 |
 | F-03 | **Unpaid bills ledger** (all outstanding bills, not just the last 7 days) | **Done (T-05):** floor and unpaid ledger have no date window; overview shows the outstanding total | P1 |
-| F-04 | **Audit log / activity feed** | None | P1 |
+| F-04 | **Audit log / activity feed** | **Done (T-07):** Activity tab. Not done: retention or pruning policy, CSV export, per-record history on bookings | P1 |
 | F-05 | **Customer accounts that do something** | The CUSTOMER role exists, but bookings aren't linked to users; no "My bookings", no cancel or reschedule | P2 |
 | F-06 | **Booking confirmation** (email or SMS) and lookup by reference | The booking page shows an 8-character reference that nothing can look up | P2 |
 | F-07 | **Edit and delete services and snacks** (name, price, capacity, duration) | The UI can only toggle visibility, although the server action supports updates | P2 |

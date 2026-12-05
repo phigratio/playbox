@@ -1,5 +1,7 @@
-import { HttpError, prisma } from "wasp/server";
+import { HttpError } from "wasp/server";
 import { requireAdmin, requireStaff } from "./access";
+import { audit, changedFields } from "./audit";
+import { withExclusiveLock } from "./db";
 
 const DEFAULT_SETTINGS = {
   id: "default",
@@ -75,44 +77,8 @@ const hourKeyInZone = (date: Date, timeZone: string) => {
   return `${parts.find((part) => part.type === "hour")?.value}:00`;
 };
 
-// Prisma delegate names for the entities an operation may receive.
-const ENTITY_DELEGATES: Record<string, string> = {
-  CafeSettings: "cafeSettings",
-  CafeService: "cafeService",
-  Booking: "booking",
-  Visit: "visit",
-  SnackItem: "snackItem",
-  SnackOrder: "snackOrder",
-};
-
-// In-process fallback, used only when the entities are not the real Prisma client (unit tests and probes).
-const localLocks = new Map<string, Promise<void>>();
-async function withLocalLock<T>(key: string, work: () => Promise<T>): Promise<T> {
-  const previous = localLocks.get(key) ?? Promise.resolve();
-  let release!: () => void;
-  const current = previous.then(() => new Promise<void>((resolve) => { release = resolve; }));
-  localLocks.set(key, current);
-  await previous;
-  try {
-    return await work();
-  } finally {
-    release();
-    if (localLocks.get(key) === current) localLocks.delete(key);
-  }
-}
-
-// Runs `work` while holding an exclusive lock on `key`. In production that is a Postgres
-// transaction-scoped advisory lock, so two requests can never both pass a capacity check and then
-// both insert (QA probe Q10). `work` receives entity delegates bound to the transaction.
-async function withExclusiveLock<T>(context: any, key: string, work: (entities: any) => Promise<T>): Promise<T> {
-  const usesRealDb = Object.entries(context.entities).some(([name, delegate]) => delegate === (prisma as any)[ENTITY_DELEGATES[name]]);
-  if (!usesRealDb) return withLocalLock(key, () => work(context.entities));
-  return prisma.$transaction(async (tx: any) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
-    const entities = Object.fromEntries(Object.keys(context.entities).map((name) => [name, tx[ENTITY_DELEGATES[name]] ?? context.entities[name]]));
-    return work(entities);
-  }, { maxWait: 10_000, timeout: 15_000 });
-}
+const dayLabel = (day: Date | string) => new Date(day).toISOString().slice(0, 10);
+const fmtMoney = (amount: unknown) => asNumber(amount).toLocaleString("en-US", { maximumFractionDigits: 2 });
 
 const bookingLockKey = (serviceId: string, date: string) => `playbox:booking:${serviceId}:${date}`;
 
@@ -215,7 +181,7 @@ async function createBookingRecord(args: any, context: any, source: "ONLINE" | "
   // The capacity check and the insert must run under one lock, or concurrent requests can overbook.
   return withExclusiveLock(context, bookingLockKey(serviceId, date), async (entities) => {
     const { day, service } = await findSlot({ ...context, entities }, date, startTime, partySize, serviceId, units);
-    return entities.Booking.create({
+    const booking = await entities.Booking.create({
       data: {
         serviceId: service.id,
         serviceName: service.name,
@@ -232,6 +198,14 @@ async function createBookingRecord(args: any, context: any, source: "ONLINE" | "
         notes: notes || null,
       },
     });
+    await audit(context, {
+      action: source === "PHONE" ? "booking.create.phone" : "booking.create.online",
+      entity: "Booking",
+      entityId: booking.id,
+      summary: `${source === "PHONE" ? "Phone" : "Online"} booking: ${name}, ${service.name} × ${units}, ${date} ${startTime}`,
+      details: { phone, partySize, units, serviceId: service.id },
+    }, entities);
+    return booking;
   });
 }
 
@@ -435,6 +409,7 @@ export const checkInGuest = async (args: any, context: any) => {
         },
       });
       await entities.Booking.update({ where: { id: booking.id }, data: { status: "CHECKED_IN" } });
+      await audit(context, { action: "visit.checkin.booking", entity: "Visit", entityId: visit.id, summary: `Checked in ${booking.name} (${booking.serviceName} × ${booking.units}) from booking ${booking.id.slice(0, 8).toUpperCase()}`, details: { bookingId: booking.id } }, entities);
       return visit;
     });
   }
@@ -452,9 +427,11 @@ export const checkInGuest = async (args: any, context: any) => {
     const activeVisits = await entities.Visit.findMany({ where: { serviceId: service.id, checkOutAt: null } });
     const occupiedUnits = activeVisits.reduce((total: number, visit: any) => total + Number(visit.units ?? 1), 0);
     if (occupiedUnits + units > service.capacity) throw new HttpError(409, "That service is at capacity right now.");
-    return entities.Visit.create({
+    const visit = await entities.Visit.create({
       data: { serviceId: service.id, serviceName: service.name, serviceRate: service.price, billingUnit: service.billingUnit, units, bookingId: null, name, phone: walkInPhone, partySize },
     });
+    await audit(context, { action: "visit.checkin.walkin", entity: "Visit", entityId: visit.id, summary: `Walk-in: ${name}, ${service.name} × ${units}, ${partySize} players` }, entities);
+    return visit;
   });
 };
 
@@ -479,6 +456,7 @@ export const checkOutGuest = async (args: any, context: any) => {
       data: { checkOutAt: now, billedHours, serviceSubtotal, snackSubtotal, billTotal },
     });
     if (visit.bookingId) await entities.Booking.update({ where: { id: visit.bookingId }, data: { status: "COMPLETED" } });
+    await audit(context, { action: "visit.checkout", entity: "Visit", entityId: visit.id, summary: `Checked out ${visit.name}: ${billedHours} hr, bill ${fmtMoney(billTotal)}`, details: { billedHours, serviceSubtotal, snackSubtotal, billTotal } }, entities);
     return { ...updated, billedHours, serviceSubtotal, snackSubtotal, billTotal };
   });
 };
@@ -497,9 +475,11 @@ export const addSnackCharge = async (args: any, context: any) => {
     if (defaults) item = await context.entities.SnackItem.create({ data: defaults });
   }
   if (!item || !item.available) throw new HttpError(404, "Menu item is unavailable.");
-  return context.entities.SnackOrder.create({
+  const order = await context.entities.SnackOrder.create({
     data: { visitId, snackItemId: item.id, snackName: item.name, quantity, unitPrice: item.price },
   });
+  await audit(context, { action: "visit.snack", entity: "Visit", entityId: visitId, summary: `Added ${quantity} × ${item.name} to ${visit.name}'s tab (${fmtMoney(asNumber(item.price) * quantity)})`, details: { snackItemId: item.id, quantity, unitPrice: asNumber(item.price) } });
+  return order;
 };
 
 export const markVisitPaid = async (args: any, context: any) => {
@@ -509,7 +489,9 @@ export const markVisitPaid = async (args: any, context: any) => {
     const visit = await entities.Visit.findUnique({ where: { id: visitId } });
     if (!visit || !visit.checkOutAt || visit.billTotal == null) throw new HttpError(400, "Check out this guest before recording payment.");
     if (visit.payment === "PAID") throw new HttpError(409, "Payment for this visit was already recorded.");
-    return entities.Visit.update({ where: { id: visit.id }, data: { payment: "PAID", paidAt: new Date() } });
+    const paid = await entities.Visit.update({ where: { id: visit.id }, data: { payment: "PAID", paidAt: new Date() } });
+    await audit(context, { action: "visit.paid", entity: "Visit", entityId: visit.id, summary: `Payment recorded: ${visit.name}, ${fmtMoney(visit.billTotal)}`, details: { amount: asNumber(visit.billTotal) } }, entities);
+    return paid;
   });
 };
 
@@ -549,11 +531,18 @@ export const updateCafeSettings = async (args: any, context: any) => {
   } catch {
     throw new HttpError(400, "Enter a valid IANA timezone, such as Asia/Dhaka.");
   }
-  return context.entities.CafeSettings.upsert({
+  const next = { ...content, openingTime, closingTime, slotMinutes, capacity, openDays, phone, currency };
+  const before = await context.entities.CafeSettings.findUnique({ where: { id: "default" } });
+  const changes = changedFields(before ?? DEFAULT_SETTINGS, next);
+  const saved = await context.entities.CafeSettings.upsert({
     where: { id: "default" },
-    create: { id: "default", ...content, openingTime, closingTime, slotMinutes, capacity, openDays, phone, currency },
-    update: { ...content, openingTime, closingTime, slotMinutes, capacity, openDays, phone, currency },
+    create: { id: "default", ...next },
+    update: next,
   });
+  if (Object.keys(changes).length) {
+    await audit(context, { action: "settings.update", entity: "CafeSettings", entityId: "default", summary: `Cafe settings changed: ${Object.keys(changes).join(", ")}`, details: { changes } });
+  }
+  return saved;
 };
 
 export const saveSnackItem = async (args: any, context: any) => {
@@ -563,9 +552,16 @@ export const saveSnackItem = async (args: any, context: any) => {
   if (name.length < 2 || name.length > 60 || !Number.isFinite(price) || price < 0 || price > 100000) throw new HttpError(400, "Enter a menu name and a valid price.");
   const data = { name, category: String(args.category ?? "Snacks").trim().slice(0, 30) || "Snacks", price, available: Boolean(args.available ?? true) };
   const id = args.id ? String(args.id) : "";
-  return id
-    ? context.entities.SnackItem.upsert({ where: { id }, create: { id, ...data }, update: data })
-    : context.entities.SnackItem.create({ data });
+  const before = id ? await context.entities.SnackItem.findUnique({ where: { id } }) : null;
+  const changes = changedFields(before, data);
+  const saved = id
+    ? await context.entities.SnackItem.upsert({ where: { id }, create: { id, ...data }, update: data })
+    : await context.entities.SnackItem.create({ data });
+  if (!before || Object.keys(changes).length) {
+    const verb = !before ? "Added" : "available" in changes && Object.keys(changes).length === 1 ? (data.available ? "Showed" : "Hid") : "Updated";
+    await audit(context, { action: before ? "snack.update" : "snack.create", entity: "SnackItem", entityId: saved.id, summary: `${verb} menu item ${name} (${fmtMoney(price)})`, details: before ? { changes } : { ...data } });
+  }
+  return saved;
 };
 
 export const saveCafeService = async (args: any, context: any) => {
@@ -591,9 +587,16 @@ export const saveCafeService = async (args: any, context: any) => {
     active: Boolean(args.active ?? true),
   };
   const id = args.id ? String(args.id) : "";
-  return id
-    ? context.entities.CafeService.upsert({ where: { id }, create: { id, ...data }, update: data })
-    : context.entities.CafeService.create({ data });
+  const before = id ? await context.entities.CafeService.findUnique({ where: { id } }) : null;
+  const changes = changedFields(before, data);
+  const saved = id
+    ? await context.entities.CafeService.upsert({ where: { id }, create: { id, ...data }, update: data })
+    : await context.entities.CafeService.create({ data });
+  if (!before || Object.keys(changes).length) {
+    const verb = !before ? "Added" : "active" in changes && Object.keys(changes).length === 1 ? (data.active ? "Showed" : "Hid") : "Updated";
+    await audit(context, { action: before ? "service.update" : "service.create", entity: "CafeService", entityId: saved.id, summary: `${verb} service ${name} (${fmtMoney(price)} ${billingUnit === "HOURLY" ? "per unit-hour" : "per session"})`, details: before ? { changes } : { ...data } });
+  }
+  return saved;
 };
 
 export const updateBookingStatus = async (args: any, context: any) => {
@@ -608,8 +611,14 @@ export const updateBookingStatus = async (args: any, context: any) => {
     const date = new Date(booking.bookingDay).toISOString().slice(0, 10);
     return withExclusiveLock(context, bookingLockKey(booking.serviceId, date), async (entities) => {
       await findSlot({ ...context, entities }, date, booking.startTime, booking.partySize, booking.serviceId, booking.units);
-      return entities.Booking.update({ where: { id }, data: { status } });
+      const updated = await entities.Booking.update({ where: { id }, data: { status } });
+      await audit(context, { action: "booking.confirm", entity: "Booking", entityId: id, summary: `Re-confirmed booking: ${booking.name}, ${booking.serviceName}, ${date} ${booking.startTime}` }, entities);
+      return updated;
     });
   }
-  return context.entities.Booking.update({ where: { id }, data: { status } });
+  const updated = await context.entities.Booking.update({ where: { id }, data: { status } });
+  if (status !== booking.status) {
+    await audit(context, { action: status === "CANCELLED" ? "booking.cancel" : "booking.confirm", entity: "Booking", entityId: id, summary: `${status === "CANCELLED" ? "Cancelled" : "Confirmed"} booking: ${booking.name}, ${booking.serviceName}, ${dayLabel(booking.bookingDay)} ${booking.startTime}` });
+  }
+  return updated;
 };

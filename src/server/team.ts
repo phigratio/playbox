@@ -11,6 +11,7 @@ import {
 // Wasp 0.20 marks verifyPassword as private API; re-check this import when upgrading Wasp (T-08).
 import { verifyPassword } from "wasp/auth/password";
 import { requireAdmin, requireUser } from "./access";
+import { audit } from "./audit";
 
 const ROLES = ["ADMIN", "STAFF", "CUSTOMER"] as const;
 type Role = (typeof ROLES)[number];
@@ -82,6 +83,7 @@ export const setUserRole = async (args: any, context: any) => {
   if (target.role === role) return { id: target.id, role };
   if (role !== "ADMIN") await ensureAnotherActiveAdmin(context, target);
   const updated = await context.entities.User.update({ where: { id: target.id }, data: { role } });
+  await audit(context, { action: "user.role", entity: "User", entityId: target.id, summary: `Changed ${target.email ?? target.id} from ${target.role.toLowerCase()} to ${role.toLowerCase()}`, details: { from: target.role, to: role } });
   return { id: updated.id, role: updated.role };
 };
 
@@ -96,6 +98,9 @@ export const setUserDisabled = async (args: any, context: any) => {
     data: { disabled, disabledAt: disabled ? new Date() : null },
   });
   if (disabled) await endSessions(target.id);
+  if (disabled !== target.disabled) {
+    await audit(context, { action: disabled ? "user.disable" : "user.enable", entity: "User", entityId: target.id, summary: `${disabled ? "Deactivated" : "Reactivated"} ${target.email ?? target.id}` });
+  }
   return { id: updated.id, disabled: updated.disabled };
 };
 
@@ -113,6 +118,8 @@ export const resetUserPassword = async (args: any, context: any) => {
   await endSessions(target.id);
   // A reset is also how the owner unlocks an account locked by failed sign-ins (T-06).
   await prisma.loginThrottle.deleteMany({ where: { email: identity.providerUserId } });
+  // The password itself is never logged.
+  await audit(context, { action: "user.passwordReset", entity: "User", entityId: target.id, summary: `Reset the password for ${identity.providerUserId}` });
   return { email: identity.providerUserId, temporaryPassword: password };
 };
 
@@ -133,6 +140,7 @@ export const createTeamMember = async (args: any, context: any) => {
     passwordResetSentAt: null,
   });
   const user = await createUser(providerId, providerData, { email, role, mustChangePassword: true } as any);
+  await audit(context, { action: "user.create", entity: "User", entityId: user.id, summary: `Created ${role.toLowerCase()} account ${email}` });
   return { id: user.id, email, role, temporaryPassword: password };
 };
 
@@ -151,7 +159,28 @@ export const changeOwnPassword = async (args: any, context: any) => {
   }
   await updateAuthIdentityProviderData<"email">(createProviderId("email", identity.providerUserId), existing, { hashedPassword: newPassword });
   await context.entities.User.update({ where: { id: user.id }, data: { mustChangePassword: false } });
+  await audit(context, { action: "user.passwordChange", entity: "User", entityId: user.id, summary: `${identity.providerUserId} changed their password` });
   // Sign out every device, including this one; the client sends the user back to the sign-in page.
   await endSessions(user.id);
   return { ok: true };
+};
+
+const AUDIT_CATEGORIES: Record<string, string[]> = {
+  bookings: ["booking."],
+  floor: ["visit."],
+  menu: ["service.", "snack."],
+  settings: ["settings."],
+  team: ["user.", "auth."],
+};
+
+// Newest first, 50 at a time; pass the last row's id as `cursor` to load older entries.
+export const listAuditLog = async (args: any, context: any) => {
+  requireAdmin(context);
+  const category = String(args?.category ?? "all");
+  const take = Math.min(100, Math.max(1, Number(args?.take ?? 50) || 50));
+  const prefixes = AUDIT_CATEGORIES[category];
+  const where = prefixes ? { OR: prefixes.map((prefix) => ({ action: { startsWith: prefix } })) } : {};
+  const cursor = args?.cursor ? { cursor: { id: String(args.cursor) }, skip: 1 } : {};
+  const rows = await context.entities.AuditLog.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1, ...cursor });
+  return { entries: rows.slice(0, take), hasMore: rows.length > take };
 };

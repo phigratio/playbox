@@ -76,7 +76,7 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
 {
   const { ctx, page } = await newPage("admin");
   await check("admin login", () => login(page, env.PLAYBOX_SEED_ADMIN_EMAIL, env.PLAYBOX_SEED_ADMIN_PASSWORD));
-  await check("admin sees 6 tabs", async () => { await page.goto(`${BASE}/admin`); await page.waitForSelector(".admin-nav button"); const n = await page.locator(".admin-nav button").count(); if (n !== 6) throw new Error(`tabs=${n}`); });
+  await check("admin sees 7 tabs", async () => { await page.goto(`${BASE}/admin`); await page.waitForSelector(".admin-nav button"); const n = await page.locator(".admin-nav button").count(); if (n !== 7) throw new Error(`tabs=${n}`); });
   await check("overview renders metrics", async () => { await page.waitForSelector(".metric-strip"); await shot(page, "overview"); });
   await check("bookings: phone booking for tomorrow", async () => {
     await openTab(page, "Bookings");
@@ -165,6 +165,17 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     if (globalThis.memberTemp.length < 16) throw new Error("no temporary password shown");
   });
   await check("team: own row has role select disabled", async () => { const row = page.locator(".team-row", { hasText: "You" }); return await row.locator("select").isDisabled(); });
+  await check("activity: lists this run's actions with the admin as actor", async () => {
+    await openTab(page, "Activity");
+    await page.waitForSelector(".activity-row");
+    const text = await page.locator(".activity-list").innerText();
+    await shot(page, "activity");
+    for (const needle of [`E2E Walkin ${RUN}`, `E2E Air hockey ${RUN}`, `e2e-member-${RUN}@local.test`, env.PLAYBOX_SEED_ADMIN_EMAIL]) if (!text.includes(needle)) throw new Error(`missing "${needle}"`);
+    await page.selectOption(".activity-filter", "team");
+    await page.waitForTimeout(800);
+    const teamText = await page.locator(".activity-list").innerText();
+    if (teamText.includes(`E2E Walkin ${RUN}`)) throw new Error("filter did not apply");
+  });
   await check("admin mobile layout renders nav", async () => { await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(300); await shot(page, "mobile"); });
   await check("admin: no unexpected console errors", async () => { const unexpected = page.consoleErrors.filter((e) => !/400 \(Bad Request\)|Enter a name and a valid phone/.test(e)); if (unexpected.length) throw new Error(unexpected.join(" | ")); });
   await ctx.close();

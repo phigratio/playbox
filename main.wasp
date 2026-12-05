@@ -29,6 +29,7 @@ app Playbox {
       }
     },
     onBeforeLogin: import { onBeforeLogin } from "@src/server/authHooks",
+    onAfterLogin: import { onAfterLogin } from "@src/server/authHooks",
     onAuthFailedRedirectTo: "/login",
     onAuthSucceededRedirectTo: "/"
   },
@@ -113,7 +114,7 @@ query getAvailableSlots {
 
 action createBooking {
   fn: import { createBooking } from "@src/server/operations",
-  entities: [CafeSettings, Booking, CafeService]
+  entities: [CafeSettings, Booking, CafeService, AuditLog]
 }
 
 query getAdminOverview {
@@ -123,47 +124,47 @@ query getAdminOverview {
 
 action createPhoneBooking {
   fn: import { createPhoneBooking } from "@src/server/operations",
-  entities: [CafeSettings, Booking, CafeService]
+  entities: [CafeSettings, Booking, CafeService, AuditLog]
 }
 
 action checkInGuest {
   fn: import { checkInGuest } from "@src/server/operations",
-  entities: [CafeSettings, Booking, Visit, CafeService]
+  entities: [CafeSettings, Booking, Visit, CafeService, AuditLog]
 }
 
 action checkOutGuest {
   fn: import { checkOutGuest } from "@src/server/operations",
-  entities: [Visit, SnackOrder, Booking]
+  entities: [Visit, SnackOrder, Booking, AuditLog]
 }
 
 action addSnackCharge {
   fn: import { addSnackCharge } from "@src/server/operations",
-  entities: [Visit, SnackItem, SnackOrder]
+  entities: [Visit, SnackItem, SnackOrder, AuditLog]
 }
 
 action markVisitPaid {
   fn: import { markVisitPaid } from "@src/server/operations",
-  entities: [Visit]
+  entities: [Visit, AuditLog]
 }
 
 action updateCafeSettings {
   fn: import { updateCafeSettings } from "@src/server/operations",
-  entities: [CafeSettings]
+  entities: [CafeSettings, AuditLog]
 }
 
 action saveSnackItem {
   fn: import { saveSnackItem } from "@src/server/operations",
-  entities: [SnackItem]
+  entities: [SnackItem, AuditLog]
 }
 
 action saveCafeService {
   fn: import { saveCafeService } from "@src/server/operations",
-  entities: [CafeService]
+  entities: [CafeService, AuditLog]
 }
 
 action updateBookingStatus {
   fn: import { updateBookingStatus } from "@src/server/operations",
-  entities: [Booking]
+  entities: [Booking, AuditLog]
 }
 
 // Team and passwords (T-03). Auth tables are reached through the Prisma client inside these operations.
@@ -174,25 +175,30 @@ query listTeam {
 
 action setUserRole {
   fn: import { setUserRole } from "@src/server/team",
-  entities: [User]
+  entities: [User, AuditLog]
 }
 
 action setUserDisabled {
   fn: import { setUserDisabled } from "@src/server/team",
-  entities: [User]
+  entities: [User, AuditLog]
 }
 
 action resetUserPassword {
   fn: import { resetUserPassword } from "@src/server/team",
-  entities: [User]
+  entities: [User, AuditLog]
 }
 
 action createTeamMember {
   fn: import { createTeamMember } from "@src/server/team",
-  entities: [User]
+  entities: [User, AuditLog]
 }
 
 action changeOwnPassword {
   fn: import { changeOwnPassword } from "@src/server/team",
-  entities: [User]
+  entities: [User, AuditLog]
+}
+
+query listAuditLog {
+  fn: import { listAuditLog } from "@src/server/team",
+  entities: [AuditLog]
 }
