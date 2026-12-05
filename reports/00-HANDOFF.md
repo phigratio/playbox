@@ -1,5 +1,42 @@
 # Handoff: Playbox audit and hardening (branch `Ares`)
 
+## Update: second session on Ubuntu (2026-12-06), read this first
+
+**State:** all work is committed on `Ares` (local). **It isn't pushed:** this machine has no GitHub credentials. Run `git push -u origin Ares` from a shell where you're signed in. `main` hasn't been touched.
+
+**Done in this session** (details in `07-changes-applied.md`; ticked in `06-todo.md`):
+
+| To-do | Result |
+|---|---|
+| T-01 | Verified on Ubuntu (`wasp build`, real Postgres, browser pass for every role). Fixed `wasp start` (missing `public/`), the mobile console tabs (only one was visible), and the favicon |
+| T-04 | Atomic bookings, check-ins, check-outs, and payments (Postgres advisory locks). **Also fixed: checking out any booked guest returned a 500 in production** (`Booking` missing from `checkOutGuest` entities) |
+| T-05 | The unpaid bills ledger no longer drops bills older than 7 days; the overview shows the outstanding total |
+| T-03 | Team tab (roles, deactivate, reset password, create member without email), `/account` password change, forced change after a temporary password |
+| T-06 | App-level rate limits and a per-account login lockout |
+| T-07 | Audit log and Activity tab |
+| T-08 | **Wasp 0.20.2 → 0.22.0** (audit 13 → 5) and Dependabot. 0.23+ is blocked by a root-route hydration error (see `05-improvements.md` §2.6) |
+| T-09 | Per-phone cap on online bookings, staff bulk cancel by phone, optional Cloudflare Turnstile |
+| T-10, T-14 | One capacity model: service units **and** venue-wide players, across bookings, walk-ins, and guests on the floor |
+| T-11 | Check-in only on the booking day; `NO_SHOW` status |
+| T-12 | UI fixes (form reset, customer sign-out, open-days text, check-out confirmation) |
+| T-13 | Booking views: date range, search (name, phone, reference), status filter, paging |
+| T-15 | Billing grace period and increment are configurable. **The defaults keep the old rule; the owner must choose** |
+| T-16 | CI runs on PRs, with probe, audit, and server-bundle gates; public operations validated with zod |
+| T-17 | `deploy/backup.sh`, `deploy/restore.sh`, `GET /health`, `deploy/OPERATIONS.md` |
+
+**Owner actions now (no code):** everything under "Now" in `06-todo.md` still applies. Also:
+1. **Deploy `Ares` through a reviewed PR (T-02).** Six new migrations apply automatically when the API starts.
+2. After deploying, rotate the demo accounts with the new **Team** tab (steps under S-02 in `02-security-vulnerabilities.md`).
+3. Apply the template changes to the live vhost by hand (rate limits, `server_tokens off`, the `location = /health` block).
+4. Install the backup cron with an off-box copy, and add an uptime monitor on `/health` (`deploy/OPERATIONS.md`).
+5. Choose the billing policy (Cafe setup → Billing) and the early check-in window (default 30 minutes).
+
+**How to verify locally** (Ubuntu, Node 24 in `~/.local/node/bin`, Wasp CLI 0.22.0):
+`wasp start db`, then `wasp db migrate-dev`, `wasp db seed`, and `wasp start`. Then run the API suites against the dev server: `npm run test:api`, `node --experimental-strip-types scripts/qa-probes.mjs` (all 28 pass), and `node scripts/{race,team,ratelimit,spam,capacity,bookings}-check.mjs`. For the browser pass, `npm i --no-save playwright-core`, then `node scripts/e2e-browser.mjs` (30 checks). The scripts read seeded local accounts from `.env.server` (`PLAYBOX_SEED_USERS=true`). Stop `wasp start` before running `wasp build`: it kills the dev server and can orphan Vite on port 3000.
+
+---
+
+## Original handoff (Windows session)
 **Date:** 2026-12-06 · **From:** Claude session on Windows 11 · **To:** next session on Ubuntu 22.04 (same PC, dual boot)
 
 ## Why the work moved to Ubuntu
