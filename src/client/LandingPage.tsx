@@ -3,6 +3,7 @@ import { getPublicCafeData } from "wasp/client/operations";
 import { useAuth } from "wasp/client/auth";
 import { ArrowUpRight, Clock3, MapPin, Phone, Zap } from "lucide-react";
 import "./LandingServices.css";
+import "./MobileNav.css";
 
 const money = (amount: number, currency = "BDT") => new Intl.NumberFormat("en-BD", { style: "currency", currency, maximumFractionDigits: 0 }).format(amount);
 

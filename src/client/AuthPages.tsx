@@ -14,7 +14,7 @@ function AuthFrame({ children }: { children: React.ReactNode }) {
 }
 
 export function LoginPage() {
-  return <AuthFrame><LoginForm /><p className="auth-switch">New to Playbox? <a href="/signup">Create a staff account</a></p></AuthFrame>;
+  return <AuthFrame><LoginForm /><p className="auth-switch"><a href="/request-password-reset">Forgot password?</a></p><p className="auth-switch">New to Playbox? <a href="/signup">Create an account</a></p></AuthFrame>;
 }
 
 export function SignupPage() {
@@ -30,5 +30,5 @@ export function RequestPasswordResetPage() {
 }
 
 export function PasswordResetPage() {
-  return <AuthFrame><ResetPasswordForm /></AuthFrame>;
+  return <AuthFrame><ResetPasswordForm /><p className="auth-switch"><a href="/login">Back to sign in</a></p></AuthFrame>;
 }

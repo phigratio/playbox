@@ -16,6 +16,7 @@ import {
 } from "wasp/client/operations";
 import { BarChart3, CalendarDays, Check, Clock3, Coffee, Gamepad2, LogOut, Plus, Save, Settings2, UserRound, Users } from "lucide-react";
 import "./Admin.css";
+import "./AdminMobile.css";
 import "./ServiceAdmin.css";
 
 const tabs = [
@@ -131,7 +132,7 @@ export default function AdminDashboard() {
             <p className="eyebrow">{new Date().toLocaleDateString("en-BD", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: data?.settings?.timeZone ?? "Asia/Dhaka" })}</p>
             <h1>{tabs.find((item) => item.key === tab)?.label}</h1>
           </div>
-          <a className="button button-primary compact-button" href="/book">Customer booking page</a>
+          <div className="admin-top-actions"><a className="button button-primary compact-button" href="/book">Customer booking page</a><button className="admin-top-logout" onClick={() => logout()}><LogOut size={15} />Sign out</button></div>
         </header>
         {notice && <div className={`admin-notice ${notice.includes("could not") || notice.includes("valid") || notice.includes("access") ? "error" : ""}`} role="status">{notice}</div>}
 
