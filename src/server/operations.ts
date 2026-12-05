@@ -2,6 +2,8 @@ import { HttpError } from "wasp/server";
 import { requireAdmin, requireStaff } from "./access";
 import { audit, changedFields } from "./audit";
 import { withExclusiveLock } from "./db";
+import { bookingInputSchema, parseInput, slotQuerySchema, type BookingInput, type SlotQuery } from "./schemas";
+import type { CreateBooking, GetAvailableSlots } from "wasp/server/operations";
 
 const DEFAULT_SETTINGS = {
   id: "default",
@@ -322,7 +324,8 @@ export const getPublicCafeData = async (_args: unknown, context: any) => {
   };
 };
 
-export const getAvailableSlots = async (args: any, context: any) => {
+export const getAvailableSlots: GetAvailableSlots<SlotQuery, any> = async (rawArgs, context: any) => {
+  const args = parseInput(slotQuerySchema, rawArgs);
   const date = String(args?.date ?? "");
   const partySize = Math.max(1, Number(args?.partySize ?? 1));
   const serviceId = String(args?.serviceId ?? "default-ps5");
@@ -356,7 +359,8 @@ export const getAvailableSlots = async (args: any, context: any) => {
   return { settings, service, slots };
 };
 
-export const createBooking = async (args: any, context: any) => createBookingRecord(args, context, "ONLINE");
+export const createBooking: CreateBooking<BookingInput, any> = async (rawArgs, context: any) =>
+  createBookingRecord(parseInput(bookingInputSchema, rawArgs), context, "ONLINE");
 
 // Decimal columns arrive as Prisma.Decimal; the client expects plain numbers.
 const presentVisit = (visit: any) => ({

@@ -38,6 +38,7 @@
 | Q25 | No way for staff to cancel all of a spammer's bookings at once | DEFECT | ok | Low | **Fixed** (T-09) |
 | Q26 | A booking could never be marked as a no-show (units stayed held) | DEFECT | ok | Low | **Fixed** (T-11) |
 | Q27 | Control: the default billing rule is unchanged (61 min → 2 h) and 30-minute increments bill 90 min | ok | ok | | (T-15) |
+| Q28 | Wrong-typed public input was coerced (an object as the name became "[object Object]"; string party sizes accepted) | DEFECT | ok | Low | **Fixed** (T-16) |
 | Q21 | Re-confirming a cancelled booking skips the capacity check, so a full slot is overbooked | DEFECT | ok | Medium | **Fixed** (T-04) |
 | Q22 | **Checking out a guest who came from a booking fails with a 500** (`Booking` missing from `checkOutGuest` entities in `main.wasp`) | DEFECT | ok | **High** | **Fixed** (T-04) |
 
@@ -59,7 +60,7 @@
 | U12 | The weekly revenue window starts at UTC midnight, not cafe-local midnight, and filters by check-in while charting by check-out | Low | Open |
 | U13 | `src/client/LoginPage.tsx` is unused (dead code) | Info | Open |
 | U14 | The `settings` object in `scripts/api-smoke.mjs` has a duplicate `currency` key | Info | **Fixed** (T-04) |
-| U15 | All operations use `any`; no lint; no type-check in CI (Vite doesn't type-check) | Medium | Open (T-16) |
+| U15 | All operations use `any`; no lint; no type-check in CI (Vite doesn't type-check) | Medium | **Partly fixed** (T-16): CI runs on PRs; the probes and a critical-level audit gate the build; the build type-checks `src/` (Wasp SDK `tsc`); public operations are typed and zod-validated. Staff and admin operations still take `any` behind manual validation; no linter yet |
 | U16 | Every CSS file is a single minified line in the source tree, which is unmaintainable | Low | Open |
 | U17 | Node version mismatch: CI 24.22.1 vs README 22.12 | Low | Open |
 | U18 | Opening hours past midnight can't be configured (`openingTime < closingTime` enforced) | Low | Open (feature) |

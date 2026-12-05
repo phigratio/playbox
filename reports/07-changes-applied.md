@@ -172,3 +172,14 @@
 - **`billableMinutes(elapsed, grace, increment)`:** the first *grace* minutes of an overrun are free, the rest rounds up to whole increments, and the minimum is one increment. **The defaults reproduce the original rule exactly** (every started hour is billed), so nothing changes until the owner picks a policy. Check-out reads the settings (`checkOutGuest` now declares `CafeSettings`) and stores `billedMinutes`. The hourly subtotal is `rate × units × billedMinutes/60`. The audit records elapsed and billed minutes.
 - **UI:** Cafe setup → Billing (grace period and step) with a live example ("a 1 hr 7 min session is billed as …"). Floor rows show a **running estimate** that refreshes every 30 s ("1 hr 8 min so far · est. BDT 700 (2 hr billed)"). Bills show "1 hr 30 min" style durations.
 - **Tests:** Q14 is now "a grace period is possible" and passes. Control Q27 checks the default is unchanged and that 30-minute increments work. On the real stack, a 68-minute session with a 10-minute grace bills 60 minutes, invalid values return 400, and the change is audited. e2e 30/30.
+
+## T-16: CI gates and typed public operations (2026-12-06)
+- **CI** (`.github/workflows/deploy.yml`):
+  - Runs on **pull requests into main**, with a per-PR concurrency group that cancels superseded runs; production deploys stay serialized.
+  - Packaging, upload, and deploy are skipped for PRs.
+  - New steps: **QA probes** (`qa-probes.mjs` now exits 1 on any DEFECT or ERROR) and **`npm audit --audit-level=critical`** (blocking; the full report is printed without blocking).
+  - `npm run build` already type-checks `src/` through Wasp's SDK `tsc` (that's how the T-05 banner error was caught).
+- **`src/server/schemas.ts`** (new, zod 4, now an explicit dependency): `slotQuerySchema` and `bookingInputSchema` run before the business rules in `getAvailableSlots` and `createBooking`. Wrong types (object, array, or string where a number is expected) get a 400 instead of being coerced. The existing messages for semantic errors are unchanged. Both operations are typed with Wasp's generated `GetAvailableSlots<…>` / `CreateBooking<…>`.
+- **Probe Q28** (type confusion) fails against the old code and passes now. All 28 probes pass, so the CI probe gate passes.
+- e2e: the invalid-phone step picks any free slot (accumulated test data had filled tomorrow's later PS5 slots). 30/30.
+- **Ops note:** running `wasp build` while `wasp start` is up kills the dev server and can orphan its Vite and nodemon children, which hold ports 3000/3001. Stop the dev server first.

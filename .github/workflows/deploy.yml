@@ -3,14 +3,18 @@ name: Playbox CI/CD
 on:
   push:
     branches: [main]
+  # Build and test every pull request into main (T-16); deployment only runs for pushes to main.
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: playbox-production
-  cancel-in-progress: false
+  # Pull requests get their own group (and newer pushes cancel older runs); deploys stay serialized.
+  group: ${{ github.event_name == 'pull_request' && format('playbox-pr-{0}', github.event.pull_request.number) || 'playbox-production' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -39,10 +43,20 @@ jobs:
       - name: Test booking, roles, service capacity, and billing APIs
         run: npm run test:api
 
+      - name: QA regression probes
+        run: node --experimental-strip-types scripts/qa-probes.mjs
+
+      - name: Dependency audit (fails on critical; full report below)
+        run: |
+          npm audit --audit-level=critical
+          npm audit || true
+
       - name: Package production bundle
+        if: github.event_name != 'pull_request'
         run: tar -czf playbox-deploy.tar.gz --exclude=node_modules .wasp/out docker-compose.yml Dockerfile.web .dockerignore deploy
 
       - name: Upload bundle
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: playbox-deploy
@@ -52,6 +66,7 @@ jobs:
   deploy:
     name: Deploy to astareo-vps-1
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: production
     steps:

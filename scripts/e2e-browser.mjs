@@ -126,7 +126,7 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     await form.locator("label:has-text('Phone') input[type=tel]").fill("abcdefg");
     const sel = form.locator("label:has-text('Available time') select");
     await page.waitForFunction(() => document.querySelectorAll("label select")[1]?.options.length > 1, null, { timeout: 10000 });
-    await sel.selectOption(await sel.locator("option").nth(3).getAttribute("value"));
+    await sel.selectOption(await sel.locator("option").nth(1).getAttribute("value")); // any slot: the phone is rejected first
     await form.locator("button[type=submit]").click();
     await page.waitForTimeout(800);
     const n = await notice(page);
