@@ -95,6 +95,7 @@ const walkInContext = {
   user: { role: "ADMIN" },
   entities: {
     CafeSettings: { findUnique: async () => settings },
+    Booking: { findMany: async () => [] },
     CafeService: { findUnique: async () => services[0] },
     Visit: {
       findMany: async () => [],
@@ -107,7 +108,7 @@ assert.equal(walkIn.serviceName, "PS5 station");
 await assert.rejects(
   operations.checkInGuest({ name: "Full floor", phone: "+880170000005", partySize: 2, serviceId: "default-ps5", units: 1 }, {
     ...walkInContext,
-    entities: { ...walkInContext.entities, Visit: { ...walkInContext.entities.Visit, findMany: async () => [{ units: 2 }] } },
+    entities: { ...walkInContext.entities, Visit: { ...walkInContext.entities.Visit, findMany: async () => [{ units: 2, checkInAt: new Date() }] } },
   }),
   /at capacity right now/,
 );

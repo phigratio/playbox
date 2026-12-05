@@ -124,6 +124,48 @@ function isWithinBookingWindow(date: string, timeZone: string) {
   return date >= todayKey && date <= lastDay.toISOString().slice(0, 10);
 }
 
+// ---- One capacity model (Q11, Q12, U19, T-10) -------------------------------------------------
+// Everything that occupies a service on a given cafe day, as minute intervals:
+//  - confirmed bookings that have not checked in yet (checked-in bookings are counted through their visit,
+//    completed ones have freed their units);
+//  - on today only, guests on the floor: from check-in until the later of check-in + the service duration
+//    and "now" (rounded up to 15 minutes), because an overrunning session still holds its unit.
+type Occupant = { start: number; end: number; units: number };
+const STEP_MINUTES = 15;
+const clockToMinutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
+
+async function loadOccupants(context: any, service: any, date: string, timeZone: string): Promise<Occupant[]> {
+  const bookings = await context.entities.Booking.findMany({ where: { bookingDay: dayFromKey(date), serviceId: service.id, status: "CONFIRMED" } });
+  const occupants: Occupant[] = bookings.map((booking: any) => {
+    const start = clockToMinutes(booking.startTime);
+    return { start, end: start + Number(booking.durationMinutes ?? service.durationMinutes), units: Number(booking.units ?? 1) };
+  });
+  const now = new Date();
+  if (date === dateKeyInZone(now, timeZone)) {
+    const nowMinutes = clockMinutesInZone(now, timeZone);
+    const visits = await context.entities.Visit.findMany({ where: { serviceId: service.id, checkOutAt: null } });
+    for (const visit of visits) {
+      const checkIn = new Date(visit.checkInAt);
+      // Snapped outwards to the 15-minute grid the capacity checks step through: start rounds down, end up.
+      const checkedInAt = dateKeyInZone(checkIn, timeZone) === date ? clockMinutesInZone(checkIn, timeZone) : 0;
+      const start = Math.floor(checkedInAt / STEP_MINUTES) * STEP_MINUTES;
+      const end = Math.ceil(Math.max(checkedInAt + Number(service.durationMinutes), nowMinutes + 1) / STEP_MINUTES) * STEP_MINUTES;
+      occupants.push({ start, end, units: Number(visit.units ?? 1) });
+    }
+  }
+  return occupants;
+}
+
+// Units still free during every 15-minute step of [from, to).
+function freeUnits(occupants: Occupant[], capacity: number, from: number, to: number) {
+  let free = capacity;
+  for (let minute = from; minute < to; minute += STEP_MINUTES) {
+    const used = occupants.reduce((total, occupant) => (minute >= occupant.start && minute < occupant.end ? total + occupant.units : total), 0);
+    free = Math.min(free, capacity - used);
+  }
+  return free;
+}
+
 async function findSlot(context: any, date: string, startTime: string, partySize: number, serviceId: string, units: number) {
   validateDateAndParty(date, partySize);
   const settings = await getSettings(context);
@@ -154,17 +196,9 @@ async function findSlot(context: any, date: string, startTime: string, partySize
     }
   }
 
-  const bookings = await context.entities.Booking.findMany({
-    where: { bookingDay: day, serviceId, status: { not: "CANCELLED" } },
-  });
-  const requestedEnd = requestedMinutes + service.durationMinutes;
-  for (let minute = requestedMinutes; minute < requestedEnd; minute += 15) {
-    const occupied = bookings.reduce((total: number, booking: any) => {
-      const bookingStart = Number(booking.startTime.slice(0, 2)) * 60 + Number(booking.startTime.slice(3, 5));
-      const bookingEnd = bookingStart + Number(booking.durationMinutes ?? service.durationMinutes);
-      return minute >= bookingStart && minute < bookingEnd ? total + Number(booking.units ?? 1) : total;
-    }, 0);
-    if (occupied + units > service.capacity) throw new HttpError(409, "That service is fully booked for part of this time. Choose another slot.");
+  const occupants = await loadOccupants(context, service, date, settings.timeZone);
+  if (freeUnits(occupants, service.capacity, requestedMinutes, requestedMinutes + service.durationMinutes) < units) {
+    throw new HttpError(409, "That service is fully booked for part of this time. Choose another slot.");
   }
   return { settings, day, service };
 }
@@ -283,9 +317,7 @@ export const getAvailableSlots = async (args: any, context: any) => {
   const openAt = openHour * 60 + openMinute;
   const closeAt = closeHour * 60 + closeMinute;
   const step = Math.max(15, Number(settings.slotMinutes));
-  const bookings = await context.entities.Booking.findMany({
-    where: { bookingDay: day, serviceId, status: { not: "CANCELLED" } },
-  });
+  const occupants = await loadOccupants(context, service, date, settings.timeZone);
 
   const now = new Date();
   const todayKey = dateKeyInZone(now, settings.timeZone);
@@ -293,17 +325,8 @@ export const getAvailableSlots = async (args: any, context: any) => {
   const slots: Array<{ startTime: string; spotsLeft: number }> = [];
   for (let minute = openAt; minute + service.durationMinutes <= closeAt; minute += step) {
     if (date === todayKey && minute <= nowMinutes) continue;
-    const startTime = toClock(minute);
-    let spotsLeft = service.capacity;
-    for (let bookedMinute = minute; bookedMinute < minute + service.durationMinutes; bookedMinute += 15) {
-      const occupied = bookings.reduce((total: number, booking: any) => {
-        const bookingStart = Number(booking.startTime.slice(0, 2)) * 60 + Number(booking.startTime.slice(3, 5));
-        const bookingEnd = bookingStart + Number(booking.durationMinutes ?? service.durationMinutes);
-        return bookedMinute >= bookingStart && bookedMinute < bookingEnd ? total + Number(booking.units ?? 1) : total;
-      }, 0);
-      spotsLeft = Math.min(spotsLeft, service.capacity - occupied);
-    }
-    if (spotsLeft >= units) slots.push({ startTime, spotsLeft });
+    const spotsLeft = freeUnits(occupants, service.capacity, minute, minute + service.durationMinutes);
+    if (spotsLeft >= units) slots.push({ startTime: toClock(minute), spotsLeft });
   }
   return { settings, service, slots };
 };
@@ -463,9 +486,18 @@ export const checkInGuest = async (args: any, context: any) => {
   // Walk-ins take the same per-service, per-day lock as bookings so concurrent check-ins cannot both
   // pass the capacity check (S-05).
   return withExclusiveLock(context, bookingLockKey(service.id, todayKey), async (entities) => {
-    const activeVisits = await entities.Visit.findMany({ where: { serviceId: service.id, checkOutAt: null } });
-    const occupiedUnits = activeVisits.reduce((total: number, visit: any) => total + Number(visit.units ?? 1), 0);
-    if (occupiedUnits + units > service.capacity) throw new HttpError(409, "That service is at capacity right now.");
+    // A walk-in takes a unit from now for one session, so it must not collide with guests on the floor
+    // or with bookings that start during that session (Q11).
+    const nowMinutes = clockMinutesInZone(new Date(), settings.timeZone);
+    const from = Math.floor(nowMinutes / STEP_MINUTES) * STEP_MINUTES;
+    const occupants = await loadOccupants({ ...context, entities }, service, todayKey, settings.timeZone);
+    const free = freeUnits(occupants, service.capacity, from, from + Number(service.durationMinutes));
+    if (free < units) {
+      const floorOnly = freeUnits(occupants.filter((occupant) => occupant.start <= from), service.capacity, from, from + STEP_MINUTES);
+      throw new HttpError(409, floorOnly >= units
+        ? `Only ${Math.max(0, free)} unit${free === 1 ? "" : "s"} free for a full session: the rest are booked soon. Offer a shorter session or another service.`
+        : "That service is at capacity right now.");
+    }
     const visit = await entities.Visit.create({
       data: { serviceId: service.id, serviceName: service.name, serviceRate: service.price, billingUnit: service.billingUnit, units, bookingId: null, name, phone: walkInPhone, partySize },
     });

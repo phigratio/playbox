@@ -24,8 +24,8 @@
 | Q08 | Opening time `09:75` | DEFECT | ok | Low | Fixed |
 | Q09 | 5k-char cafe phone | DEFECT | ok | Low | Fixed |
 | Q10 | Concurrent bookings overbook a 1-unit service | DEFECT | ok | **Medium** | **Fixed** (T-04; real-DB check in `scripts/race-check.mjs`) |
-| Q11 | Walk-in seated on a unit reserved for the next slot | DEFECT | DEFECT | **Medium** | T-10 |
-| Q12 | Online availability ignores guests already on the floor | DEFECT | DEFECT | **Medium** | T-10 |
+| Q11 | Walk-in seated on a unit reserved for the next slot | DEFECT | ok | **Medium** | **Fixed** (T-10) |
+| Q12 | Online availability ignores guests already on the floor | DEFECT | ok | **Medium** | **Fixed** (T-10) |
 | Q13 | "Player capacity" only caps a single group, not the venue | DEFECT | DEFECT | Low | T-14 |
 | Q14 | 61-minute hourly session billed as 2 hours (no grace period) | DEFECT | DEFECT | Policy | Confirm with owner (T-15) |
 | Q15 | A booking for another day can be checked in today | DEFECT | DEFECT | Low | T-11 |
@@ -61,11 +61,13 @@
 | U16 | Every CSS file is a single minified line in the source tree, which is unmaintainable | Low | Open |
 | U17 | Node version mismatch: CI 24.22.1 vs README 22.12 | Low | Open |
 | U18 | Opening hours past midnight can't be configured (`openingTime < closingTime` enforced) | Low | Open (feature) |
-| U19 | Walk-in capacity counts active visits only; booking check-in doesn't check capacity at all | Medium | Open (T-10) |
+| U19 | Walk-in capacity counts active visits only; booking check-in doesn't check capacity at all | Medium | **Fixed** (T-10): one occupancy model. Booking check-in swaps the booking's reservation for its visit, so its capacity is unchanged |
 | U20 | Check-out has no confirmation; one mis-tap bills the guest and ends the session with no undo | Medium | Open |
 | U21 | On phones, each console tab was as wide as the screen, so only one tab showed (staff couldn't find "Floor & bills") | Medium | **Fixed** (T-01) |
 | U22 | Overview "Bookings today" card says "N still to check in" but N counts every upcoming booking, not today's | Low | Open (T-12) |
 | U24 | `qa-probes.mjs` gave every operation every entity, so a missing `entities:` declaration in `main.wasp` (Q22) was invisible. It now scopes entities per operation from `main.wasp` | Medium | **Fixed** (T-04) |
+| U26 | `updateBookingStatus` didn't declare `CafeSettings`/`CafeService`, so re-confirming a cancelled booking would have crashed in production. Q21 passed only because a crash also counts as "refused". Q21 now also requires a valid re-confirm to succeed | Medium | **Fixed** (T-10) |
+| U27 | Q11 and Q12 depended on the time of day: they only exercised the bug near opening hours | Low | **Fixed** (T-10): both open the cafe all day and use the next whole-hour slot |
 | U25 | Bookings table: the service name and "1 units · 60 min" run together ("PC gaming1 units") because the `<small>` isn't block-level in that cell | Low | Open (T-12) |
 | U23 | No favicon (404 on every page), and `wasp start` failed because there was no `public/` directory | Low | **Fixed** (T-01) |
 

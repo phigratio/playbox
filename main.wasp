@@ -109,12 +109,12 @@ query getPublicCafeData {
 
 query getAvailableSlots {
   fn: import { getAvailableSlots } from "@src/server/operations",
-  entities: [CafeSettings, Booking, CafeService]
+  entities: [CafeSettings, Booking, Visit, CafeService]
 }
 
 action createBooking {
   fn: import { createBooking } from "@src/server/operations",
-  entities: [CafeSettings, Booking, CafeService, AuditLog]
+  entities: [CafeSettings, Booking, Visit, CafeService, AuditLog]
 }
 
 query getAdminOverview {
@@ -124,7 +124,7 @@ query getAdminOverview {
 
 action createPhoneBooking {
   fn: import { createPhoneBooking } from "@src/server/operations",
-  entities: [CafeSettings, Booking, CafeService, AuditLog]
+  entities: [CafeSettings, Booking, Visit, CafeService, AuditLog]
 }
 
 action checkInGuest {
@@ -169,7 +169,7 @@ action cancelBookingsByPhone {
 
 action updateBookingStatus {
   fn: import { updateBookingStatus } from "@src/server/operations",
-  entities: [Booking, AuditLog]
+  entities: [CafeSettings, CafeService, Booking, Visit, AuditLog]
 }
 
 // Team and passwords (T-03). Auth tables are reached through the Prisma client inside these operations.
