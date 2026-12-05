@@ -108,7 +108,7 @@ assert.equal(walkIn.serviceName, "PS5 station");
 await assert.rejects(
   operations.checkInGuest({ name: "Full floor", phone: "+880170000005", partySize: 2, serviceId: "default-ps5", units: 1 }, {
     ...walkInContext,
-    entities: { ...walkInContext.entities, Visit: { ...walkInContext.entities.Visit, findMany: async () => [{ units: 2, checkInAt: new Date() }] } },
+    entities: { ...walkInContext.entities, Visit: { ...walkInContext.entities.Visit, findMany: async () => [{ serviceId: "default-ps5", units: 2, partySize: 1, checkInAt: new Date() }] } },
   }),
   /at capacity right now/,
 );

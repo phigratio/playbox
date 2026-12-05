@@ -95,6 +95,26 @@ try {
   assert.equal(wrongDay.status, 409);
   step(`a booking for tomorrow can't be checked in today (Q15): "${wrongDay.message}"`);
   await op("update-booking-status", { bookingId: tomorrowBooking.data.id, status: "CANCELLED" }, admin);
+
+  // T-14 / Q13: the player limit applies across all services at once.
+  assert.equal((await op("update-cafe-settings", { ...original, openingTime: "00:00", closingTime: "23:45", slotMinutes: 60, capacity: 4 }, admin)).status, 200);
+  // Clear today's floor and next-hour bookings so the count starts from zero.
+  const floor = (await op("get-admin-overview", null, admin)).data;
+  for (const v of floor.activeVisits) { await op("check-out-guest", { visitId: v.id }, admin); await op("mark-visit-paid", { visitId: v.id }, admin); }
+  const sameSlot = await op("list-bookings", { from: today, to: today, status: "CONFIRMED" }, admin);
+  for (const b of sameSlot.data.bookings) await op("update-booking-status", { bookingId: b.id, status: "CANCELLED" }, admin);
+  const group = await op("create-phone-booking", { name: "Venue group", phone: phone(), date: today, startTime: nextHour, partySize: 3, serviceId: "default-pc", units: 3 }, admin);
+  assert.equal(group.status, 200, JSON.stringify(group));
+  const venueSlots = await op("get-available-slots", { date: today, partySize: 2, serviceId: "default-ps5", units: 1 });
+  assert.ok(!venueSlots.data.slots.some((slot) => slot.startTime === nextHour), "a 2-player slot on another service must be hidden when only 1 player place is left");
+  assert.ok((await op("get-available-slots", { date: today, partySize: 1, serviceId: "default-ps5", units: 1 })).data.slots.some((slot) => slot.startTime === nextHour), "1 player still fits");
+  const overflow = await op("create-booking", { name: "Venue overflow", phone: phone(), date: today, startTime: nextHour, partySize: 2, serviceId: "default-ps5", units: 1 });
+  assert.equal(overflow.status, 409, JSON.stringify(overflow));
+  step(`venue limit 4: a group of 3 on PC blocks a group of 2 on PS5 at ${nextHour}: "${overflow.message}"`);
+  const walkInOverflow = await op("check-in-guest", { name: "Venue walk-in", partySize: 2, serviceId: "default-ps5", units: 1 }, admin);
+  assert.equal(walkInOverflow.status, 409, JSON.stringify(walkInOverflow));
+  step("a walk-in group that would exceed the venue limit during its session is refused");
+  await op("update-booking-status", { bookingId: group.data.id, status: "CANCELLED" }, admin);
 } finally {
   await restore();
 }

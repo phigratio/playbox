@@ -26,7 +26,7 @@
 | Q10 | Concurrent bookings overbook a 1-unit service | DEFECT | ok | **Medium** | **Fixed** (T-04; real-DB check in `scripts/race-check.mjs`) |
 | Q11 | Walk-in seated on a unit reserved for the next slot | DEFECT | ok | **Medium** | **Fixed** (T-10) |
 | Q12 | Online availability ignores guests already on the floor | DEFECT | ok | **Medium** | **Fixed** (T-10) |
-| Q13 | "Player capacity" only caps a single group, not the venue | DEFECT | DEFECT | Low | T-14 |
+| Q13 | "Player capacity" only caps a single group, not the venue | DEFECT | ok | Low | **Fixed** (T-14) |
 | Q14 | 61-minute hourly session billed as 2 hours (no grace period) | DEFECT | DEFECT | Policy | Confirm with owner (T-15) |
 | Q15 | A booking for another day can be checked in today | DEFECT | ok | Low | **Fixed** (T-11) |
 | Q16 | Paying twice overwrites `paidAt` | DEFECT | ok | Low | Fixed |
