@@ -96,6 +96,12 @@ page AccountPage {
   component: import AccountPage from "@src/client/AccountPage"
 }
 
+route ReceiptRoute { path: "/receipt/:visitId", to: ReceiptPage }
+page ReceiptPage {
+  authRequired: true,
+  component: import ReceiptPage from "@src/client/ReceiptPage"
+}
+
 route AdminRoute { path: "/admin", to: AdminPage }
 page AdminPage {
   authRequired: true,
@@ -170,6 +176,21 @@ action saveCafeService {
 action cancelBookingsByPhone {
   fn: import { cancelBookingsByPhone } from "@src/server/operations",
   entities: [CafeSettings, Booking, AuditLog]
+}
+
+action removeSnackCharge {
+  fn: import { removeSnackCharge } from "@src/server/operations",
+  entities: [Visit, SnackOrder, AuditLog]
+}
+
+action applyDiscount {
+  fn: import { applyDiscount } from "@src/server/operations",
+  entities: [Visit, AuditLog]
+}
+
+query getReceipt {
+  fn: import { getReceipt } from "@src/server/operations",
+  entities: [CafeSettings, Visit, SnackOrder]
 }
 
 action updateBookingStatus {

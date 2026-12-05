@@ -30,7 +30,7 @@ The order is risk first: production exposure, then revenue and integrity, then s
 
 ## Later (features and polish)
 - [x] **T-18** Edit and archive services and snacks in the UI (F-07).
-- [ ] **T-19** Void snack lines, discounts, payment method, receipts (F-08, F-09).
+- [x] **T-19** Void snack lines, discounts, payment method, receipts (F-08, F-09).
 - [ ] **T-20** Customer accounts: link bookings, "My bookings", self-cancel (F-05).
 - [ ] **T-21** Booking confirmation by email or SMS; lookup by reference (F-06).
 - [ ] **T-22** Reports: date range, CSV export, daily cash-up (F-12).

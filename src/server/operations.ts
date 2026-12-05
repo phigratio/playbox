@@ -369,6 +369,7 @@ const presentVisit = (visit: any) => ({
   serviceSubtotal: visit.serviceSubtotal == null ? null : asNumber(visit.serviceSubtotal),
   snackSubtotal: visit.snackSubtotal == null ? null : asNumber(visit.snackSubtotal),
   billTotal: visit.billTotal == null ? null : asNumber(visit.billTotal),
+  discountAmount: visit.discountAmount == null ? null : asNumber(visit.discountAmount),
   snackOrders: (visit.snackOrders ?? []).map((order: any) => ({ ...order, unitPrice: asNumber(order.unitPrice) })),
 });
 
@@ -607,8 +608,10 @@ export const markVisitPaid = async (args: any, context: any) => {
     const visit = await entities.Visit.findUnique({ where: { id: visitId } });
     if (!visit || !visit.checkOutAt || visit.billTotal == null) throw new HttpError(400, "Check out this guest before recording payment.");
     if (visit.payment === "PAID") throw new HttpError(409, "Payment for this visit was already recorded.");
-    const paid = await entities.Visit.update({ where: { id: visit.id }, data: { payment: "PAID", paidAt: new Date() } });
-    await audit(context, { action: "visit.paid", entity: "Visit", entityId: visit.id, summary: `Payment recorded: ${visit.name}, ${fmtMoney(visit.billTotal)}`, details: { amount: asNumber(visit.billTotal) } }, entities);
+    const method = String(args.method ?? "CASH").toUpperCase();
+    if (!PAYMENT_METHODS.includes(method)) throw new HttpError(400, "Choose cash, card, bKash, Nagad, or other.");
+    const paid = await entities.Visit.update({ where: { id: visit.id }, data: { payment: "PAID", paidAt: new Date(), paymentMethod: method } });
+    await audit(context, { action: "visit.paid", entity: "Visit", entityId: visit.id, summary: `Payment recorded: ${visit.name}, ${fmtMoney(visit.billTotal)} (${method.toLowerCase()})`, details: { amount: asNumber(visit.billTotal), method } }, entities);
     return paid;
   });
 };
@@ -827,5 +830,71 @@ export const listBookings = async (args: any, context: any) => {
     pageSize: BOOKINGS_PAGE_SIZE,
     from,
     to,
+  };
+};
+
+// ---- Bill adjustments, payment method, receipts (T-19, F-08, F-09) ---------------------------------
+const PAYMENT_METHODS = ["CASH", "CARD", "BKASH", "NAGAD", "OTHER"];
+// Staff may discount up to this share of a bill; admins have no cap. Every discount needs a reason and is audited.
+export const STAFF_MAX_DISCOUNT_SHARE = 0.25;
+
+// Removes a snack line from a guest's open tab (wrong item, double tap).
+export const removeSnackCharge = async (args: any, context: any) => {
+  requireStaff(context);
+  const orderId = String(args?.orderId ?? "");
+  const order = await context.entities.SnackOrder.findUnique({ where: { id: orderId }, include: { visit: true } });
+  if (!order) throw new HttpError(404, "That snack line no longer exists.");
+  return withExclusiveLock(context, visitLockKey(order.visitId), async (entities) => {
+    const visit = await entities.Visit.findUnique({ where: { id: order.visitId } });
+    if (!visit || visit.checkOutAt) throw new HttpError(409, "The tab is already closed. Use a discount on the bill instead.");
+    await entities.SnackOrder.delete({ where: { id: order.id } });
+    await audit(context, { action: "visit.snack.void", entity: "Visit", entityId: visit.id, summary: `Removed ${order.quantity} × ${order.snackName} from ${visit.name}'s tab (${fmtMoney(asNumber(order.unitPrice) * order.quantity)})`, details: { orderId: order.id, snackItemId: order.snackItemId, quantity: order.quantity, unitPrice: asNumber(order.unitPrice) } }, entities);
+    return { removed: order.id };
+  });
+};
+
+// Sets (or clears, with amount 0) a discount on a checked-out, unpaid bill.
+export const applyDiscount = async (args: any, context: any) => {
+  const user = requireStaff(context);
+  const visitId = String(args?.visitId ?? "");
+  const amount = Math.round(Number(args?.amount) * 100) / 100;
+  const reason = String(args?.reason ?? "").trim();
+  if (!Number.isFinite(amount) || amount < 0) throw new HttpError(400, "Enter a discount amount of zero or more.");
+  if (amount > 0 && (reason.length < 3 || reason.length > 200)) throw new HttpError(400, "Give a short reason for the discount (3–200 characters).");
+  return withExclusiveLock(context, visitLockKey(visitId), async (entities) => {
+    const visit = await entities.Visit.findUnique({ where: { id: visitId } });
+    if (!visit || !visit.checkOutAt || visit.billTotal == null) throw new HttpError(400, "Check the guest out before adjusting the bill.");
+    if (visit.payment === "PAID") throw new HttpError(409, "This bill is already paid.");
+    const gross = asNumber(visit.serviceSubtotal) + asNumber(visit.snackSubtotal);
+    if (amount > gross) throw new HttpError(400, "The discount can't be more than the bill.");
+    if (user.role !== "ADMIN" && amount > gross * STAFF_MAX_DISCOUNT_SHARE) {
+      throw new HttpError(403, `Staff can discount up to ${STAFF_MAX_DISCOUNT_SHARE * 100}% of a bill. Ask an admin for more.`);
+    }
+    const billTotal = Math.round((gross - amount) * 100) / 100;
+    const updated = await entities.Visit.update({
+      where: { id: visit.id },
+      data: { discountAmount: amount || null, discountReason: amount ? reason : null, billTotal },
+    });
+    await audit(context, {
+      action: amount ? "visit.discount" : "visit.discount.clear",
+      entity: "Visit",
+      entityId: visit.id,
+      summary: amount ? `Discount ${fmtMoney(amount)} on ${visit.name}'s bill (${reason}); now ${fmtMoney(billTotal)}` : `Removed the discount on ${visit.name}'s bill; now ${fmtMoney(billTotal)}`,
+      details: { gross, amount, reason, previousDiscount: asNumber(visit.discountAmount), billTotal },
+    }, entities);
+    return presentVisit(updated);
+  });
+};
+
+// Everything a printed receipt needs for one checked-out visit.
+export const getReceipt = async (args: any, context: any) => {
+  requireStaff(context);
+  const visit = await context.entities.Visit.findUnique({ where: { id: String(args?.visitId ?? "") }, include: { snackOrders: true } });
+  if (!visit) throw new HttpError(404, "Receipt not found.");
+  if (!visit.checkOutAt) throw new HttpError(409, "The guest is still on the floor. Check them out first.");
+  const settings = await getSettings(context);
+  return {
+    cafe: { brandName: settings.brandName, address: settings.address, phone: settings.phone, currency: settings.currency, timeZone: settings.timeZone },
+    visit: { ...presentVisit(visit), discountAmount: visit.discountAmount == null ? null : asNumber(visit.discountAmount), reference: visit.id.slice(0, 8).toUpperCase() },
   };
 };

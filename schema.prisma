@@ -124,6 +124,10 @@ model Visit {
   billTotal    Decimal?           @db.Decimal(10, 2)
   payment      VisitPaymentStatus @default(UNPAID)
   paidAt       DateTime?
+  // Bill adjustments and settlement (T-19, F-08, F-09). billTotal is already net of discountAmount.
+  discountAmount Decimal?           @db.Decimal(10, 2)
+  discountReason String?
+  paymentMethod  PaymentMethod?
   createdAt    DateTime           @default(now())
   booking      Booking?           @relation(fields: [bookingId], references: [id])
   service      CafeService        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
@@ -196,4 +200,12 @@ model AuditLog {
   @@index([createdAt])
   @@index([entity, entityId])
   @@index([action, createdAt])
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  BKASH
+  NAGAD
+  OTHER
 }

@@ -11,8 +11,8 @@ Compared against what the README advertises and what a gaming-cafe booking and P
 | F-05 | **Customer accounts that do something** | The CUSTOMER role exists, but bookings aren't linked to users; no "My bookings", no cancel or reschedule | P2 |
 | F-06 | **Booking confirmation** (email or SMS) and lookup by reference | The booking page shows an 8-character reference that nothing can look up | P2 |
 | F-07 | **Edit and delete services and snacks** (name, price, capacity, duration) | **Done (T-18):** Edit on every service and menu row; hiding is the archive (hidden items sort last). Edits don't change existing bookings, which keep their own price and length | P2 |
-| F-08 | **Void or remove snack lines; discounts; void or refund bills** | Snack charges can't be corrected | P2 |
-| F-09 | **Payment method and amount tendered** (cash, card, bKash/Nagad), receipts, printing | Only `UNPAID`/`PAID` | P2 |
+| F-08 | **Void or remove snack lines; discounts; void or refund bills** | **Mostly done (T-19):** void snack lines on open tabs; discounts on unpaid bills (reason required; staff capped at 25%, admins uncapped; audited). Not done: voiding or refunding an already-paid bill | P2 |
+| F-09 | **Payment method and amount tendered** (cash, card, bKash/Nagad), receipts, printing | **Mostly done (T-19):** payment method recorded (cash, card, bKash, Nagad, other); printable receipt page; recently paid list. Not done: amount tendered or change | P2 |
 | F-10 | **No-show handling** (`NO_SHOW` status, auto-release after a grace period) | **Mostly done (T-11):** `NO_SHOW` status; staff mark it after the start time; overdue confirmed bookings from the past week stay listed and highlighted. Not done: automatic release after a grace period (needs a Wasp job). The `WALK_IN` enum value is still unused | P2 |
 | F-11 | **Booking management views**: past bookings, date picker, search by name or phone, pagination | **Done (T-13)**; staff can also search by the customer's booking reference (part of F-06) | P2 |
 | F-12 | **Reports**: custom date range, CSV export, daily cash-up / Z-report | Fixed 7-day window | P2 |

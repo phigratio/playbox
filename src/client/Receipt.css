@@ -1,0 +1,21 @@
+.receipt-page{min-height:100vh;padding:24px 16px;background:var(--paper)}
+.receipt-actions{display:flex;justify-content:space-between;align-items:center;max-width:380px;margin:0 auto 14px;font-size:13px;font-weight:700}
+.receipt-actions a{color:var(--blue)}
+.receipt-actions button{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border:0;border-radius:4px;background:var(--ink);color:#fff;font-weight:700}
+.receipt{max-width:380px;margin:0 auto;padding:24px;background:#fff;border:1px solid var(--line);font-size:13px;color:var(--ink)}
+.receipt header{text-align:center;border-bottom:1px dashed var(--line);padding-bottom:12px}
+.receipt h1{margin:0 0 4px;font-family:'Barlow Condensed',sans-serif;font-size:30px}
+.receipt header p{margin:2px 0;color:var(--muted)}
+.receipt-meta{display:grid;gap:4px;margin:14px 0}
+.receipt-meta div{display:flex;justify-content:space-between;gap:12px}
+.receipt-meta dt{color:var(--muted)}
+.receipt-meta dd{margin:0;text-align:right}
+.receipt table{width:100%;border-collapse:collapse}
+.receipt td,.receipt th{padding:7px 0;text-align:left;vertical-align:top}
+.receipt td:last-child,.receipt th:last-child{text-align:right;white-space:nowrap;padding-left:12px}
+.receipt tbody tr{border-top:1px solid #eceee8}
+.receipt tr.discount td{color:#2e6943}
+.receipt tfoot th{padding-top:12px;border-top:2px solid var(--ink);font-size:16px}
+.receipt-status{margin:16px 0 8px;text-align:center;font-weight:700}
+.receipt footer{text-align:center;color:var(--muted);border-top:1px dashed var(--line);padding-top:10px}
+@media print{.receipt-actions{display:none}.receipt-page{padding:0;background:#fff}.receipt{border:0;max-width:none}}

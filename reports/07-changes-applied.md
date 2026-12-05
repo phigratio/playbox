@@ -197,3 +197,12 @@
 - **Services & rates** and **Cafe setup → Snack menu** rows have an **Edit** button. It loads the item into the existing form, which switches to "Edit NAME" / **Save changes** with **Cancel editing**, and saves through the existing upsert with `id`, keeping visibility. Price, duration, capacity, and category are editable. Existing bookings keep the price and length they were made with (they snapshot `serviceRate` and `durationMinutes`). Changes are audited with field diffs (T-07).
 - "Archive" is the existing Visible/Hidden toggle. Hidden services and menu items now sort below visible ones.
 - **e2e:** edits the run's test service price (no duplicate row, form leaves edit mode). Booking steps now use a random day 20–80 days out, so repeated runs don't fill tomorrow's slots. 31/31, twice in a row.
+
+## T-19: void, discounts, payment method, receipts (2026-12-06)
+- **Schema** (`migrations/20261207030000_bill_adjustments`): `Visit.discountAmount`, `discountReason`, `paymentMethod` (enum CASH, CARD, BKASH, NAGAD, OTHER).
+- **`removeSnackCharge`** (staff): removes a snack line from an **open** tab (closed tabs are refused with a pointer to discounts), under the visit lock, audited as `visit.snack.void`.
+- **`applyDiscount`** (staff): sets or clears a discount on a checked-out, **unpaid** bill. A reason is required. Staff can discount at most 25% of the gross (`STAFF_MAX_DISCOUNT_SHARE`); admins are uncapped. It can't exceed the bill and is refused after payment. `billTotal` becomes net, so revenue reports are net of discounts. Audited with gross, amount, reason, and the previous discount.
+- **`markVisitPaid`** takes `method` (default CASH for older clients); invalid methods return 400. Audited with the method.
+- **`getReceipt`** (staff) and the **`/receipt/:visitId`** page: cafe header, reference, times, service line with billed duration, snack lines, discount line, total, "Paid by bKash · time", and print styles (the Print button is hidden on paper).
+- **Floor & bills:** × on each snack chip (with confirmation); each unpaid bill has Receipt, Discount (inline amount and reason form), a payment-method select, and Paid; a "Recently paid" list with receipt links.
+- **Tests:** probes Q29–Q31. e2e runs walk-in → 2 snacks → void 1 → check out → discount 20 → bKash → receipt shows the discount line, "Paid by bKash", and the service (32/32).

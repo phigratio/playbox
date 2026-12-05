@@ -57,3 +57,18 @@
 /* Edit buttons on service and menu rows (T-18) */
 .service-admin-row>div:first-child,.menu-admin-row>div:first-child{flex:1;min-width:0}
 .row-edit{margin-left:4px}
+
+/* Bill adjustments and receipts (T-19) */
+.snack-chip{display:inline-flex;align-items:center;gap:4px}
+.chip-remove{padding:0 4px;border:0;background:transparent;color:#a6513b;font-size:14px;line-height:1;cursor:pointer}
+.bill-row .discount-form{grid-column:1/-1}
+@media(max-width:650px){.bill-row{grid-template-columns:1fr}.bill-amount{justify-items:start}}
+.bill-amount{display:grid;justify-items:end}
+.bill-amount small{color:#2e6943;font-size:11px}
+.bill-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bill-actions select{min-height:32px;padding:0 6px;border:1px solid var(--line);border-radius:3px;background:#fff;font-size:12px}
+.discount-form{display:flex;align-items:end;gap:10px;flex-basis:100%;flex-wrap:wrap;padding:10px 0 2px}
+.discount-form label{display:grid;gap:4px;font-size:11px;font-weight:700;color:#4f5c60}
+.discount-form input{min-height:32px;padding:0 8px;border:1px solid var(--line);border-radius:3px}
+.recent-paid{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+.recent-paid-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:12px}

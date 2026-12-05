@@ -158,6 +158,40 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     await page.waitForTimeout(800); n = await notice(page); if (n.error) throw new Error(`paid: ${n.text}`);
     await bill.waitFor({ state: "detached", timeout: 5000 });
   });
+  await check("floor: void snack, discount, pay by bKash, receipt (T-19)", async () => {
+    await openTab(page, "Floor & bills");
+    const form = page.locator("form.stack-form").first();
+    await form.locator("input").first().fill(`E2E Receipt ${RUN}`);
+    await form.locator("label:has-text('Service') select").first().selectOption("default-pc");
+    await form.locator("button[type=submit]").click();
+    let n = await notice(page); if (n.error) throw new Error(`walk-in: ${n.text}`);
+    const row = page.locator(".visit-row", { hasText: `E2E Receipt ${RUN}` });
+    for (let i = 0; i < 2; i++) { await row.locator("select").selectOption({ index: 1 }); await row.locator(".icon-action").click(); await page.waitForTimeout(700); }
+    await row.locator(".snack-chip .chip-remove").first().click();
+    await page.waitForTimeout(800); n = await notice(page); if (n.error) throw new Error(`void: ${n.text}`);
+    if ((await row.locator(".snack-chip").count()) !== 1) throw new Error("void did not remove exactly one line");
+    await row.getByRole("button", { name: "Check out" }).click();
+    await page.waitForTimeout(800);
+    const bill = page.locator(".bill-row", { hasText: `E2E Receipt ${RUN}` });
+    await bill.waitFor();
+    await bill.getByRole("button", { name: "Discount" }).click();
+    await bill.locator(".discount-form input[type=number]").fill("20");
+    await bill.locator(".discount-form input:not([type=number])").fill("e2e goodwill");
+    await bill.getByRole("button", { name: "Apply" }).click();
+    await page.waitForTimeout(800); n = await notice(page); if (n.error) throw new Error(`discount: ${n.text}`);
+    await bill.locator(".bill-amount small").waitFor();
+    await bill.locator("select").selectOption("BKASH");
+    await bill.getByRole("button", { name: "Paid" }).click();
+    await page.waitForTimeout(800); n = await notice(page); if (n.error) throw new Error(`paid: ${n.text}`);
+    const recent = page.locator(".recent-paid-row", { hasText: `E2E Receipt ${RUN}` });
+    await recent.waitFor();
+    const [receipt] = await Promise.all([page.context().waitForEvent("page"), recent.getByRole("link", { name: "Receipt" }).click()]);
+    await receipt.waitForSelector(".receipt-status");
+    const text = await receipt.locator(".receipt").innerText();
+    await receipt.screenshot({ path: `${OUT}${page.label}-receipt.png`, fullPage: true });
+    await receipt.close();
+    for (const needle of [`E2E Receipt ${RUN}`, "Discount (e2e goodwill)", "Paid by bKash", "PC gaming"]) if (!text.includes(needle)) throw new Error(`receipt missing "${needle}"`);
+  });
   await check("services: add + toggle visibility", async () => {
     await openTab(page, "Services & rates");
     const form = page.locator("form.stack-form");

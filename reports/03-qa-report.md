@@ -39,6 +39,9 @@
 | Q26 | A booking could never be marked as a no-show (units stayed held) | DEFECT | ok | Low | **Fixed** (T-11) |
 | Q27 | Control: the default billing rule is unchanged (61 min → 2 h) and 30-minute increments bill 90 min | ok | ok | | (T-15) |
 | Q28 | Wrong-typed public input was coerced (an object as the name became "[object Object]"; string party sizes accepted) | DEFECT | ok | Low | **Fixed** (T-16) |
+| Q29 | Snack lines couldn't be removed from a tab | DEFECT | ok | Low | **Fixed** (T-19): void on open tabs only |
+| Q30 | No discounts | DEFECT | ok | Low | **Fixed** (T-19): reason required, staff cap 25%, locked after payment |
+| Q31 | Payment method not recorded | DEFECT | ok | Low | **Fixed** (T-19) |
 | Q21 | Re-confirming a cancelled booking skips the capacity check, so a full slot is overbooked | DEFECT | ok | Medium | **Fixed** (T-04) |
 | Q22 | **Checking out a guest who came from a booking fails with a 500** (`Booking` missing from `checkOutGuest` entities in `main.wasp`) | DEFECT | ok | **High** | **Fixed** (T-04) |
 
