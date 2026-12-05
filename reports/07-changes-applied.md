@@ -98,3 +98,7 @@
 - **Logged:** `booking.create.online|phone`, `booking.cancel|confirm`, `visit.checkin.booking|walkin`, `visit.snack`, `visit.checkout` (bill breakdown), `visit.paid` (amount), `settings.update` (changed fields only; unchanged saves write nothing), `service.create|update`, `snack.create|update`, `user.role|disable|enable|passwordReset|create|passwordChange`, `auth.login` (staff and admin, via `onAfterLogin`), and `auth.lockout` (with client IP, from the rate-limit middleware). Passwords are never recorded.
 - **UI:** admin **Activity** tab: newest first, colour-coded by area, a category filter, and "Show older". Switching tabs now clears stale notices and the one-time password box.
 - **Tests:** probe Q23 (a staff and admin flow must produce the expected audit actions, each with an actor). e2e step checks this run's actions appear with the admin as actor and that the filter works (28/28). In the real DB, all 18 action types were recorded with actors after the suites ran.
+
+## T-08 (partial): Dependabot (2026-12-06)
+- **`.github/dependabot.yml`:** weekly grouped updates for GitHub Actions, and root npm dependencies except the ones pinned by Wasp (react, react-dom, react-router(-dom), vite, typescript, prisma), which move with the Wasp upgrade. It only runs once the file reaches the default branch.
+- The Wasp upgrade itself is deferred. The plan is in `05-improvements.md` §2.6.

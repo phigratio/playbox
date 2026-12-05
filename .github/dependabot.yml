@@ -1,0 +1,25 @@
+# Dependency update PRs (S-06). Wasp's own tree (.wasp/) is upgraded with the Wasp CLI, not here.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    ignore:
+      # These versions are dictated by the installed Wasp version; bump them with the Wasp upgrade (T-08).
+      - dependency-name: "react"
+      - dependency-name: "react-dom"
+      - dependency-name: "react-router-dom"
+      - dependency-name: "react-router"
+      - dependency-name: "vite"
+      - dependency-name: "typescript"
+      - dependency-name: "prisma"
