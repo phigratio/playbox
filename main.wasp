@@ -3,6 +3,9 @@ app Playbox {
     version: "^0.20.0"
   },
   title: "Playbox",
+  head: [
+    "<link rel='icon' type='image/svg+xml' href='/favicon.svg' />",
+  ],
   db: {
     seeds: [
       import { seedPlaybox } from "@src/server/seed",

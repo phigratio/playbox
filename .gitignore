@@ -13,3 +13,4 @@ INITIAL_CREDENTIALS.txt
 uploads/
 coverage/
 .venv/
+e2e-shots/

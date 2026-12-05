@@ -2,8 +2,14 @@
 // Run: node --experimental-strip-types scripts/qa-probes.mjs   (needs the Wasp SDK built, like test:api)
 // "DEFECT" = known defect still present; "ok" = fixed / control passed. See reports/03-qa-report.md.
 // Each probe returns true when the *defect* is present (i.e. bad input accepted / bug reproduced).
+// The real Wasp SDK validates env vars on import; give it harmless local defaults (same as api-smoke.mjs).
+for (const [key, value] of Object.entries({
+  DATABASE_URL: "postgresql://test:test@127.0.0.1:5432/test",
+  SMTP_HOST: "localhost", SMTP_PORT: "25", SMTP_USERNAME: "test", SMTP_PASSWORD: "test",
+  WASP_SERVER_URL: "http://localhost:3001", WASP_WEB_CLIENT_URL: "http://localhost:3000",
+})) process.env[key] ??= value;
 const repo = new URL("..", import.meta.url);
-const ops = await import(new URL("src/server/operations.ts", repo).href);
+const ops =await import(new URL("src/server/operations.ts", repo).href);
 
 const dhakaKey = (offsetDays = 0) => {
   const p = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());

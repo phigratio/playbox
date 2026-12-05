@@ -33,9 +33,21 @@
 | `scripts/qa-probes.mjs` | ✅ 11 defects fixed; 7 known open (Q10–Q15, Q18); controls Q19–Q20 ok |
 | `tsc --strict` on changed TS/TSX (Wasp stubbed) | ✅ no errors |
 | Port-exposure grep against sample `docker port` output | ✅ flags `0.0.0.0` and `[::]`; passes `127.0.0.1` and no ports |
-| `wasp build`, real DB, browser, `nginx -t` | ⏳ **not run** (Windows); do it on Ubuntu (T-01) |
+| `wasp build` + `npm run build:web` + server `bundle` (Ubuntu, Node 24.23, Wasp 0.20.2) | ✅ passes (T-01) |
+| `wasp db migrate-dev` on a fresh Postgres | ✅ both migrations apply; schema in sync |
+| `scripts/e2e-browser.mjs` (real stack, headless Chrome, all roles and tabs) | ✅ 22/22 (T-01) |
+| `nginx -t` on the deploy config | ⏳ not run (needs the VPS or a local nginx container) |
 
 ## Behaviour changes to note in review
 - Online and phone bookings more than 90 days ahead are now rejected (`MAX_BOOKING_DAYS_AHEAD` in `operations.ts`).
 - Phone numbers containing letters are rejected. Existing stored data isn't migrated or changed.
 - After the first deploy, CI no longer re-asserts demo account roles on each deploy.
+
+## T-01: Ubuntu verification (2026-12-06)
+- **Build:** `wasp build`, the Vite web build, and the server Rollup bundle all pass. The only warning is Vite's 597 kB single-chunk notice (see `05-improvements.md`).
+- **Database:** `wasp start db`, then `wasp db migrate-dev` (both migrations apply, no drift), then `wasp db seed`.
+- **`scripts/qa-probes.mjs`:** sets dummy env defaults before importing. On Windows the script ran against a stub, but once `.wasp/out` exists the real SDK validates env vars on import and crashed. The result is unchanged: 7 known DEFECT lines (Q10–Q15, Q18).
+- **`public/favicon.svg`** plus a `head` link in `main.wasp`. `wasp start` crashed with `"public": can't watch what isn't there!` because the repo had no `public/` directory, and every page also logged a `/favicon.ico` 404.
+- **`src/client/Main.css`:** on phones (≤ 650 px), each console tab was as wide as the screen, so staff saw only one tab and nothing hinted that the others existed (U21). Added `width:auto` to the mobile tab rule. This bug predates `Ares`.
+- **`scripts/e2e-browser.mjs`** (new): a headless-Chrome pass over the landing and booking pages and every console tab as Admin, Staff, and Customer. It covers the phone booking, the invalid-phone error notice, walk-in, snack, check-out, paid, add or hide a service, save settings, add a snack, and role gating. Run `npm install --no-save playwright-core` first. It reads the seed accounts from `.env.server`.
+- No regressions from the `Ares` changes were found.

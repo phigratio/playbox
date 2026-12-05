@@ -10,7 +10,7 @@ The order is risk first: production exposure, then revenue and integrity, then s
 - [ ] **T-00e** Configure real SMTP and a verified sender in `main.wasp` (S-10).
 
 ## Next (code, in this order)
-- [ ] **T-01** On Ubuntu: `wasp build`, `npm run test:api`, `scripts/qa-probes.mjs`, and a manual browser pass over every tab as Admin, Staff, and Customer. Fix anything the `Ares` changes broke.
+- [x] **T-01** On Ubuntu: `wasp build`, `npm run test:api`, `scripts/qa-probes.mjs`, and a manual browser pass over every tab as Admin, Staff, and Customer. Fix anything the `Ares` changes broke.
 - [ ] **T-02** Merge `Ares` into `main` through a reviewed PR, then deploy (this ships the S-08/S-11–S-15 fixes and the S-01 CI guard).
 - [ ] **T-03** Users and passwords: password change, admin password reset, team tab, role change, deactivate (S-02, S-09, F-01, F-02).
 - [ ] **T-04** Atomic booking with a transaction and advisory lock (S-05, Q10).
@@ -21,7 +21,7 @@ The order is risk first: production exposure, then revenue and integrity, then s
 - [ ] **T-09** Booking anti-spam: per-phone cap, optional Turnstile (S-04).
 - [ ] **T-10** One capacity model covering walk-ins, bookings, and active visits (Q11, Q12, U19, F-13).
 - [ ] **T-11** Check-in only on the booking day; `NO_SHOW` status (Q15, F-10).
-- [ ] **T-12** UI fixes: reset forms after success, customer sign-out on `/admin`, accurate open-days text, confirm before check-out (U03–U05, U20).
+- [ ] **T-12** UI fixes: reset forms after success, customer sign-out on `/admin`, accurate open-days text, confirm before check-out, "still to check in" count (U03–U05, U20, U22).
 - [ ] **T-13** Booking views: date range, search, pagination, past bookings (U11, F-11).
 - [ ] **T-14** Venue-wide player capacity (Q13).
 - [ ] **T-15** Billing policy settings (grace period and increment), after confirming with the owner (Q14).

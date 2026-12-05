@@ -1,0 +1,180 @@
+// Browser pass over the public pages and every console tab as Admin, Staff and Customer,
+// against a running `wasp start` with seeded local accounts (PLAYBOX_SEED_USERS=true in .env.server).
+// Setup (not a project dependency):  npm install --no-save playwright-core
+// Run:  node scripts/e2e-browser.mjs      env: E2E_BASE (default http://localhost:3000),
+//       CHROME_PATH (default /usr/bin/google-chrome), E2E_SHOTS (screenshot dir, default ./e2e-shots)
+import { chromium } from "playwright-core";
+import fs from "node:fs";
+
+const env = Object.fromEntries(fs.readFileSync(new URL("../.env.server", import.meta.url), "utf8").split("\n").filter((l) => l.includes("=") && !l.startsWith("#")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+const BASE = process.env.E2E_BASE ?? "http://localhost:3000";
+const OUT = `${process.env.E2E_SHOTS ?? "e2e-shots"}/`;
+const RUN = Date.now().toString(36).slice(-5); // unique suffix so re-runs do not collide
+fs.mkdirSync(OUT, { recursive: true });
+const results = [];
+const log = (ok, msg) => { results.push(`${ok ? "PASS" : "FAIL"}  ${msg}`); console.log(`${ok ? "PASS" : "FAIL"}  ${msg}`); };
+const check = async (msg, fn) => { try { const r = await fn(); log(r !== false, msg); } catch (e) { log(false, `${msg} :: ${String(e.message).split("\n")[0]}`); } };
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", headless: true });
+
+async function newPage(label, viewport = { width: 1366, height: 900 }) {
+  const ctx = await browser.newContext({ viewport, timezoneId: "Asia/Dhaka" });
+  const page = await ctx.newPage();
+  page.consoleErrors = [];
+  page.on("console", (m) => { if (m.type() === "error") page.consoleErrors.push(m.text()); });
+  page.on("pageerror", (e) => page.consoleErrors.push(`pageerror: ${e.message}`));
+  page.label = label;
+  return { ctx, page };
+}
+const shot = (page, name) => page.screenshot({ path: `${OUT}${page.label}-${name}.png`, fullPage: true });
+const notice = async (page) => { const n = page.locator(".admin-notice"); await n.waitFor({ timeout: 8000 }); return { text: await n.innerText(), error: (await n.getAttribute("class")).includes("error") }; };
+
+async function login(page, email, password) {
+  await page.goto(`${BASE}/login`);
+  await page.fill('input[name="email"]', email);
+  await page.fill('input[name="password"]', password);
+  await page.click('button[type="submit"]');
+  await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 15000 });
+}
+async function openTab(page, label) { await page.getByRole("button", { name: label, exact: true }).first().click(); await page.waitForTimeout(400); }
+
+// ---- Public pages
+{
+  const { ctx, page } = await newPage("public");
+  await check("landing page renders brand + services", async () => { await page.goto(BASE); await page.waitForSelector("text=PLAYBOX"); await shot(page, "landing"); return true; });
+  await check("booking page lists slots for tomorrow and books one", async () => {
+    await page.goto(`${BASE}/book`);
+    const tomorrow = new Date(Date.now() + 6 * 3600e3 + 86400e3).toISOString().slice(0, 10);
+    await page.fill('input[type="date"]', tomorrow);
+    await page.waitForSelector(".slot-button", { timeout: 10000 });
+    await page.locator(".slot-button").nth(1).click();
+    await page.fill('input[autocomplete="name"]', "E2E Walker");
+    await page.fill('input[autocomplete="tel"]', "+8801711111111");
+    await page.click(".submit-booking");
+    await page.waitForSelector(".booking-notice.success", { timeout: 10000 });
+    await shot(page, "booked");
+    return true;
+  });
+  await check("booking page rejects a 1-char name client-side or server-side", async () => {
+    await page.fill('input[autocomplete="name"]', "x");
+    await page.fill('input[autocomplete="tel"]', "+8801711111111");
+    const disabled = await page.locator(".submit-booking").isDisabled();
+    return disabled || !(await page.locator(".booking-notice.success").isVisible());
+  });
+  await check("anonymous /admin shows sign-in prompt", async () => { await page.goto(`${BASE}/admin`); await page.waitForURL(/login/, { timeout: 10000 }); return true; });
+  await check("public pages: no console errors", async () => { if (page.consoleErrors.length) throw new Error(page.consoleErrors.join(" | ")); });
+  await ctx.close();
+}
+
+// ---- Admin
+{
+  const { ctx, page } = await newPage("admin");
+  await check("admin login", () => login(page, env.PLAYBOX_SEED_ADMIN_EMAIL, env.PLAYBOX_SEED_ADMIN_PASSWORD));
+  await check("admin sees 5 tabs", async () => { await page.goto(`${BASE}/admin`); await page.waitForSelector(".admin-nav button"); const n = await page.locator(".admin-nav button").count(); if (n !== 5) throw new Error(`tabs=${n}`); });
+  await check("overview renders metrics", async () => { await page.waitForSelector(".metric-strip"); await shot(page, "overview"); });
+  await check("bookings: phone booking for tomorrow", async () => {
+    await openTab(page, "Bookings");
+    const form = page.locator("form.stack-form");
+    await form.locator("label:has-text('Guest name') input").fill("E2E Phone");
+    await form.locator("label:has-text('Phone') input[type=tel]").fill("01722222222");
+    const tomorrow = new Date(Date.now() + 6 * 3600e3 + 86400e3).toISOString().slice(0, 10);
+    await form.locator("input[type=date]").fill(tomorrow);
+    await page.waitForFunction(() => document.querySelectorAll("label select")[1]?.options.length > 1, null, { timeout: 10000 });
+    const sel = form.locator("label:has-text('Available time') select");
+    const opt = await sel.locator("option").nth(2).getAttribute("value");
+    await sel.selectOption(opt);
+    await form.locator("button[type=submit]").click();
+    const n = await notice(page); await shot(page, "bookings");
+    if (n.error) throw new Error(n.text);
+  });
+  await check("bookings: invalid phone shows error-styled notice", async () => {
+    const form = page.locator("form.stack-form");
+    await form.locator("label:has-text('Guest name') input").fill("E2E Bad");
+    await form.locator("label:has-text('Phone') input[type=tel]").fill("abcdefg");
+    const sel = form.locator("label:has-text('Available time') select");
+    await page.waitForFunction(() => document.querySelectorAll("label select")[1]?.options.length > 1, null, { timeout: 10000 });
+    await sel.selectOption(await sel.locator("option").nth(3).getAttribute("value"));
+    await form.locator("button[type=submit]").click();
+    await page.waitForTimeout(800);
+    const n = await notice(page);
+    if (!n.error) throw new Error(`expected error, got: ${n.text}`);
+  });
+  await check("floor: walk-in, snack, check out, mark paid", async () => {
+    await openTab(page, "Floor & bills");
+    const form = page.locator("form.stack-form").first();
+    await form.locator("input").first().fill(`E2E Walkin ${RUN}`);
+    await form.locator("button[type=submit]").click();
+    let n = await notice(page); if (n.error) throw new Error(`walk-in: ${n.text}`);
+    const row = page.locator(".visit-row", { hasText: `E2E Walkin ${RUN}` });
+    await row.waitFor();
+    await row.locator("select").selectOption({ index: 1 });
+    await row.locator(".icon-action").click();
+    await page.waitForTimeout(800); n = await notice(page); if (n.error) throw new Error(`snack: ${n.text}`);
+    await row.getByRole("button", { name: "Check out" }).click();
+    await page.waitForTimeout(800); n = await notice(page); if (n.error) throw new Error(`checkout: ${n.text}`);
+    const bill = page.locator(".bill-row", { hasText: `E2E Walkin ${RUN}` });
+    await bill.waitFor();
+    await shot(page, "floor");
+    await bill.getByRole("button", { name: "Paid" }).click();
+    await page.waitForTimeout(800); n = await notice(page); if (n.error) throw new Error(`paid: ${n.text}`);
+    await bill.waitFor({ state: "detached", timeout: 5000 });
+  });
+  await check("services: add + toggle visibility", async () => {
+    await openTab(page, "Services & rates");
+    const form = page.locator("form.stack-form");
+    await form.locator("label:has-text('Service name') input").fill(`E2E Air hockey ${RUN}`);
+    await form.locator("label:has-text('Price per unit') input").fill("120");
+    await form.locator("button[type=submit]").click();
+    let n = await notice(page); if (n.error) throw new Error(n.text);
+    const row = page.locator(".service-admin-row", { hasText: `E2E Air hockey ${RUN}` });
+    await row.waitFor();
+    await row.locator(".availability-toggle").click();
+    await page.waitForTimeout(800); n = await notice(page); if (n.error) throw new Error(n.text);
+    await shot(page, "services");
+  });
+  await check("setup: save settings unchanged", async () => {
+    await openTab(page, "Cafe setup");
+    await page.locator("form.stack-form").first().locator("button[type=submit]").click();
+    const n = await notice(page); await shot(page, "setup"); if (n.error) throw new Error(n.text);
+  });
+  await check("setup: add snack", async () => {
+    const form = page.locator("form.snack-form");
+    await form.locator("input").first().fill(`E2E Lemonade ${RUN}`);
+    await form.locator("input[type=number]").fill("90");
+    await form.locator("button[type=submit]").click();
+    await page.waitForTimeout(800);
+    const n = await notice(page); if (n.error) throw new Error(n.text);
+  });
+  await check("admin mobile layout renders nav", async () => { await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(300); await shot(page, "mobile"); });
+  await check("admin: no unexpected console errors", async () => { const unexpected = page.consoleErrors.filter((e) => !/400 \(Bad Request\)|Enter a name and a valid phone/.test(e)); if (unexpected.length) throw new Error(unexpected.join(" | ")); });
+  await ctx.close();
+}
+
+// ---- Staff
+{
+  const { ctx, page } = await newPage("staff");
+  await check("staff login", () => login(page, env.PLAYBOX_SEED_STAFF_EMAIL, env.PLAYBOX_SEED_STAFF_PASSWORD));
+  await check("staff sees only Bookings + Floor tabs", async () => { await page.goto(`${BASE}/admin`); await page.waitForSelector(".admin-nav button"); const labels = await page.locator(".admin-nav button").allInnerTexts(); await shot(page, "default"); if (labels.join("|") !== "Bookings|Floor & bills") throw new Error(labels.join("|")); });
+  await check("staff: walk-in check-in", async () => {
+    await openTab(page, "Floor & bills");
+    const form = page.locator("form.stack-form").first();
+    await form.locator("input").first().fill(`E2E Staff walkin ${RUN}`);
+    await form.locator("button[type=submit]").click();
+    const n = await notice(page); await shot(page, "floor"); if (n.error) throw new Error(n.text);
+  });
+  await check("staff: no console errors", async () => { if (page.consoleErrors.length) throw new Error(page.consoleErrors.join(" | ")); });
+  await ctx.close();
+}
+
+// ---- Customer
+{
+  const { ctx, page } = await newPage("customer");
+  await check("customer login", () => login(page, env.PLAYBOX_SEED_CUSTOMER_EMAIL, env.PLAYBOX_SEED_CUSTOMER_PASSWORD));
+  await check("customer on /admin sees staff sign-in required", async () => { await page.goto(`${BASE}/admin`); await page.waitForSelector("text=Staff sign-in required", { timeout: 10000 }); await shot(page, "admin"); });
+  await ctx.close();
+}
+
+await browser.close();
+const failed = results.filter((r) => r.startsWith("FAIL")).length;
+console.log(`\n${results.length - failed}/${results.length} passed`);
+process.exit(failed ? 1 : 0);

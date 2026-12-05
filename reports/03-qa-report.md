@@ -59,6 +59,9 @@
 | U18 | Opening hours past midnight can't be configured (`openingTime < closingTime` enforced) | Low | Open (feature) |
 | U19 | Walk-in capacity counts active visits only; booking check-in doesn't check capacity at all | Medium | Open (T-10) |
 | U20 | Check-out has no confirmation; one mis-tap bills the guest and ends the session with no undo | Medium | Open |
+| U21 | On phones, each console tab was as wide as the screen, so only one tab showed (staff couldn't find "Floor & bills") | Medium | **Fixed** (T-01) |
+| U22 | Overview "Bookings today" card says "N still to check in" but N counts every upcoming booking, not today's | Low | Open (T-12) |
+| U23 | No favicon (404 on every page), and `wasp start` failed because there was no `public/` directory | Low | **Fixed** (T-01) |
 
 ## Live checks (2026-12-06)
 
