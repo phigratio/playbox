@@ -22,6 +22,8 @@ const DEFAULT_SETTINGS = {
   slotMinutes: 60,
   capacity: 32,
   checkInEarlyMinutes: 30,
+  billingGraceMinutes: 0,
+  billingIncrementMinutes: 60,
 };
 
 const DEFAULT_SNACKS = [
@@ -51,6 +53,15 @@ const parseClock = (value: string) => {
 };
 // Last 10 digits, so local ("01712345678") and international ("+880 1712-345678") forms match.
 export const phoneKey = (phone: string) => phone.replace(/\D/g, "").slice(-10);
+// Billable minutes for an hourly session (T-15, Q14): the first `grace` minutes of any overrun are free, the
+// rest is rounded up to whole increments, and at least one increment is always charged.
+// Defaults (grace 0, increment 60) reproduce the original rule: every started hour is billed.
+export function billableMinutes(elapsedMinutes: number, graceMinutes = 0, incrementMinutes = 60) {
+  const increment = [15, 30, 60].includes(incrementMinutes) ? incrementMinutes : 60;
+  const billable = Math.max(0, elapsedMinutes - Math.max(0, graceMinutes));
+  return Math.max(1, Math.ceil(billable / increment)) * increment;
+}
+
 const isValidPhone = (phone: string) => phone.length <= LIMITS.phone && PHONE_PATTERN.test(phone) && phone.replace(/\D/g, "").length >= 6;
 const isSupportedCurrency = (code: string) => {
   if (!/^[A-Z]{3}$/.test(code)) return false;
@@ -545,19 +556,22 @@ export const checkOutGuest = async (args: any, context: any) => {
     const visit = await entities.Visit.findUnique({ where: { id: visitId }, include: { snackOrders: true } });
     if (!visit || visit.checkOutAt) throw new HttpError(404, "Active visit not found.");
     const now = new Date();
-    const billedHours = Math.max(1, Math.ceil((now.getTime() - new Date(visit.checkInAt).getTime()) / 3_600_000));
+    const settings = await getSettings({ ...context, entities });
+    const elapsedMinutes = Math.ceil((now.getTime() - new Date(visit.checkInAt).getTime()) / 60_000);
+    const billedMinutes = billableMinutes(elapsedMinutes, Number(settings.billingGraceMinutes ?? 0), Number(settings.billingIncrementMinutes ?? 60));
+    const billedHours = Math.ceil(billedMinutes / 60);
     const serviceSubtotal = visit.billingUnit === "HOURLY"
-      ? asNumber(visit.serviceRate) * billedHours * visit.units
+      ? Math.round(asNumber(visit.serviceRate) * (billedMinutes / 60) * visit.units * 100) / 100
       : asNumber(visit.serviceRate) * visit.units;
     const snackSubtotal = visit.snackOrders.reduce((sum: number, order: any) => sum + order.quantity * asNumber(order.unitPrice), 0);
     const billTotal = Math.round((serviceSubtotal + snackSubtotal) * 100) / 100;
     const updated = await entities.Visit.update({
       where: { id: visit.id },
-      data: { checkOutAt: now, billedHours, serviceSubtotal, snackSubtotal, billTotal },
+      data: { checkOutAt: now, billedHours, billedMinutes, serviceSubtotal, snackSubtotal, billTotal },
     });
     if (visit.bookingId) await entities.Booking.update({ where: { id: visit.bookingId }, data: { status: "COMPLETED" } });
-    await audit(context, { action: "visit.checkout", entity: "Visit", entityId: visit.id, summary: `Checked out ${visit.name}: ${billedHours} hr, bill ${fmtMoney(billTotal)}`, details: { billedHours, serviceSubtotal, snackSubtotal, billTotal } }, entities);
-    return { ...updated, billedHours, serviceSubtotal, snackSubtotal, billTotal };
+    await audit(context, { action: "visit.checkout", entity: "Visit", entityId: visit.id, summary: `Checked out ${visit.name}: ${billedMinutes % 60 ? `${billedMinutes} min` : `${billedHours} hr`}, bill ${fmtMoney(billTotal)}`, details: { elapsedMinutes, billedMinutes, serviceSubtotal, snackSubtotal, billTotal } }, entities);
+    return { ...updated, billedHours, billedMinutes, serviceSubtotal, snackSubtotal, billTotal };
   });
 };
 
@@ -602,6 +616,8 @@ export const updateCafeSettings = async (args: any, context: any) => {
   const slotMinutes = Number(args.slotMinutes);
   const capacity = Number(args.capacity);
   const checkInEarlyMinutes = Number(args.checkInEarlyMinutes ?? DEFAULT_SETTINGS.checkInEarlyMinutes);
+  const billingGraceMinutes = Number(args.billingGraceMinutes ?? DEFAULT_SETTINGS.billingGraceMinutes);
+  const billingIncrementMinutes = Number(args.billingIncrementMinutes ?? DEFAULT_SETTINGS.billingIncrementMinutes);
   const openDays = String(args.openDays ?? "");
   const content = {
     brandName: String(args.brandName ?? "PLAYBOX").trim().slice(0, 40) || "PLAYBOX",
@@ -627,6 +643,9 @@ export const updateCafeSettings = async (args: any, context: any) => {
   if (!Number.isInteger(checkInEarlyMinutes) || checkInEarlyMinutes < 0 || checkInEarlyMinutes > 240) {
     throw new HttpError(400, "Early check-in must be between 0 and 240 minutes.");
   }
+  if (!Number.isInteger(billingGraceMinutes) || billingGraceMinutes < 0 || billingGraceMinutes > 30 || ![15, 30, 60].includes(billingIncrementMinutes)) {
+    throw new HttpError(400, "Billing grace must be 0–30 minutes and the increment 15, 30, or 60 minutes.");
+  }
   if (!content.heroTitleLine1 || !content.heroTitleLine2 || !content.heroBody || !content.heroImageUrl || !/^https:\/\//.test(content.heroImageUrl)) {
     throw new HttpError(400, "Add both headline lines, supporting copy, and a valid HTTPS image URL.");
   }
@@ -635,7 +654,7 @@ export const updateCafeSettings = async (args: any, context: any) => {
   } catch {
     throw new HttpError(400, "Enter a valid IANA timezone, such as Asia/Dhaka.");
   }
-  const next = { ...content, openingTime, closingTime, slotMinutes, capacity, openDays, phone, currency, checkInEarlyMinutes };
+  const next = { ...content, openingTime, closingTime, slotMinutes, capacity, openDays, phone, currency, checkInEarlyMinutes, billingGraceMinutes, billingIncrementMinutes };
   const before = await context.entities.CafeSettings.findUnique({ where: { id: "default" } });
   const changes = changedFields(before ?? DEFAULT_SETTINGS, next);
   const saved = await context.entities.CafeSettings.upsert({

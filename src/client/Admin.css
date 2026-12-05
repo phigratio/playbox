@@ -50,3 +50,6 @@
 .pager{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;font-size:12px;color:var(--muted)}
 .pager button:disabled{opacity:.4;cursor:default}
 @media(max-width:900px){.booking-filters{grid-template-columns:1fr 1fr}}
+
+/* Running bill (T-15) */
+.running-bill{display:block;margin-top:3px;color:#2e6943;font-weight:600}

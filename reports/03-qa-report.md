@@ -27,7 +27,7 @@
 | Q11 | Walk-in seated on a unit reserved for the next slot | DEFECT | ok | **Medium** | **Fixed** (T-10) |
 | Q12 | Online availability ignores guests already on the floor | DEFECT | ok | **Medium** | **Fixed** (T-10) |
 | Q13 | "Player capacity" only caps a single group, not the venue | DEFECT | ok | Low | **Fixed** (T-14) |
-| Q14 | 61-minute hourly session billed as 2 hours (no grace period) | DEFECT | DEFECT | Policy | Confirm with owner (T-15) |
+| Q14 | 61-minute hourly session billed as 2 hours (no grace period) | DEFECT | ok | Policy | **Configurable** (T-15). The default is unchanged (2 h); the owner picks a grace period or increment in Cafe setup |
 | Q15 | A booking for another day can be checked in today | DEFECT | ok | Low | **Fixed** (T-11) |
 | Q16 | Paying twice overwrites `paidAt` | DEFECT | ok | Low | Fixed |
 | Q17 | Anonymous query writes to DB | DEFECT | ok | Low | Fixed |
@@ -37,6 +37,7 @@
 | Q24 | One phone number could hold unlimited upcoming online bookings | DEFECT | ok | Medium | **Fixed** (T-09) |
 | Q25 | No way for staff to cancel all of a spammer's bookings at once | DEFECT | ok | Low | **Fixed** (T-09) |
 | Q26 | A booking could never be marked as a no-show (units stayed held) | DEFECT | ok | Low | **Fixed** (T-11) |
+| Q27 | Control: the default billing rule is unchanged (61 min → 2 h) and 30-minute increments bill 90 min | ok | ok | | (T-15) |
 | Q21 | Re-confirming a cancelled booking skips the capacity check, so a full slot is overbooked | DEFECT | ok | Medium | **Fixed** (T-04) |
 | Q22 | **Checking out a guest who came from a booking fails with a 500** (`Booking` missing from `checkOutGuest` entities in `main.wasp`) | DEFECT | ok | **High** | **Fixed** (T-04) |
 

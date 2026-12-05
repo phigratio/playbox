@@ -148,6 +148,7 @@ let savedBill;
 const checkOutContext = {
   user: { role: "ADMIN" },
   entities: {
+    CafeSettings: { findUnique: async () => settings },
     Visit: {
       findUnique: async () => ({
         id: "visit-1",

@@ -139,7 +139,7 @@ action checkInGuest {
 
 action checkOutGuest {
   fn: import { checkOutGuest } from "@src/server/operations",
-  entities: [Visit, SnackOrder, Booking, AuditLog]
+  entities: [CafeSettings, Visit, SnackOrder, Booking, AuditLog]
 }
 
 action addSnackCharge {
