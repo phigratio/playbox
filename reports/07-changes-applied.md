@@ -36,7 +36,7 @@
 | `wasp build` + `npm run build:web` + server `bundle` (Ubuntu, Node 24.23, Wasp 0.20.2) | ✅ passes (T-01) |
 | `wasp db migrate-dev` on a fresh Postgres | ✅ both migrations apply; schema in sync |
 | `scripts/e2e-browser.mjs` (real stack, headless Chrome, all roles and tabs) | ✅ 22/22 (T-01) |
-| `nginx -t` on the deploy config | ⏳ not run (needs the VPS or a local nginx container) |
+| Production containers built and run locally (`docker compose up --build` with throwaway secrets): `nginx -t`, headers, SPA fallback, seed, only loopback ports published, every suite incl. e2e 29/29 | ✅ (2026-12-06, see "Local production-stack verification") |
 
 ## Behaviour changes to note in review
 - Online and phone bookings more than 90 days ahead are now rejected (`MAX_BOOKING_DAYS_AHEAD` in `operations.ts`).
@@ -134,3 +134,10 @@
 - **U20:** check-out asks "Check out NAME and bill the session now?".
 - **U22:** the overview "still to check in" count only counts today's confirmed bookings that haven't arrived.
 - **Tests:** e2e accepts `confirm()` dialogs and checks that the walk-in form clears, that check-out asks for confirmation, and that a customer can sign out from `/admin` (29/29).
+
+## Local production-stack verification (2026-12-06)
+`REACT_APP_API_URL=http://localhost:8099 npm run build`, then `docker compose -p playbox-prodtest --env-file <throwaway env> up -d --build`, then the same seed command CI runs. Results:
+- `playbox-api` healthy; seed OK; `nginx -t` OK. Only `127.0.0.1:8098` and `127.0.0.1:8099` are published, so the CI port guard passes. HTML is served with `Cache-Control: no-cache` and assets with `immutable`. Security headers are on every response, including assets. SPA routes (`/admin`) fall back to `index.html`.
+- **Against the production containers:** race-check 5/5, team-check, spam-check, capacity-check, ratelimit-check, and e2e-browser 29/29 all pass.
+- **`Dockerfile.web`:** `chmod -R a+rX` on the web root. A build made under a restrictive umask produced files nginx couldn't read (403 on `/`). CI uses the default umask, but the image shouldn't depend on it.
+- **`scripts/ratelimit-check.mjs`:** test accounts are now created by the seeded admin. Public signup needs email verification in production builds, so signup-based accounts couldn't sign in there.

@@ -8,6 +8,19 @@ const post = async (path, body, ip) => {
   return { status: res.status, retryAfter: res.headers.get("retry-after"), body: await res.json().catch(() => ({})) };
 };
 const ip = () => `198.51.100.${1 + Math.floor(Math.random() * 254)}`;
+
+// Test accounts are created by the seeded admin (verified, unlike public signup in production builds).
+import fs from "node:fs";
+const env = Object.fromEntries(fs.readFileSync(new URL("../.env.server", import.meta.url), "utf8").split("\n").filter((l) => l.includes("=") && !l.startsWith("#")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+const adminSession = (await post("/auth/email/login", { email: env.PLAYBOX_SEED_ADMIN_EMAIL, password: env.PLAYBOX_SEED_ADMIN_PASSWORD }, ip())).body.sessionId;
+if (!adminSession) throw new Error("admin login failed");
+async function makeAccount(prefix) {
+  const email = `${prefix}-${Date.now()}@local.test`;
+  const res = await fetch(`${API}/operations/create-team-member`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${adminSession}`, "x-real-ip": ip() }, body: JSON.stringify({ json: { email, role: "CUSTOMER" } }) });
+  const body = await res.json();
+  if (res.status !== 200) throw new Error(`create account failed: ${JSON.stringify(body)}`);
+  return { email, password: body.json.temporaryPassword };
+}
 const step = (message) => console.log("ok -", message);
 
 // 1. Per-IP limit on login: 10 per minute, then 429 with Retry-After. Another IP is unaffected.
@@ -30,10 +43,7 @@ const step = (message) => console.log("ok -", message);
 
 // 3. Per-account lockout: 5 wrong passwords (from different IPs) lock the account, even for the right password.
 {
-  const email = `lockout-${Date.now()}@local.test`;
-  const password = "Lockout pass 123";
-  const signup = await post("/auth/email/signup", { email, password }, ip());
-  assert.equal(signup.status, 200, JSON.stringify(signup.body));
+  const { email, password } = await makeAccount("lockout");
   assert.equal((await post("/auth/email/login", { email, password }, ip())).status, 200);
   for (let i = 0; i < 5; i++) assert.equal((await post("/auth/email/login", { email, password: `wrong-${i}-pass` }, ip())).status, 401);
   await new Promise((r) => setTimeout(r, 300)); // failures are recorded when each response finishes
@@ -47,9 +57,7 @@ const step = (message) => console.log("ok -", message);
 
 // 4. A success resets the failure count.
 {
-  const email = `reset-count-${Date.now()}@local.test`;
-  const password = "Reset count 123";
-  assert.equal((await post("/auth/email/signup", { email, password }, ip())).status, 200);
+  const { email, password } = await makeAccount("reset-count");
   for (let i = 0; i < 4; i++) await post("/auth/email/login", { email, password: `wrong-${i}-pass` }, ip());
   await new Promise((r) => setTimeout(r, 300));
   assert.equal((await post("/auth/email/login", { email, password }, ip())).status, 200);
