@@ -85,6 +85,20 @@ Once the deploy shows no report-only violations, switch `Content-Security-Policy
 ### 2.6 Dependencies (S-06)
 Upgrade Wasp 0.20 → 0.26 step by step using the official migration guides. Add Dependabot (`.github/dependabot.yml`) for `npm` and `github-actions`. Run `npm audit --omit=dev` in CI.
 
+#### Wasp 0.20.2 → 0.26.1 migration plan (researched 2026-12-06 from the official guides)
+Baseline on `Ares`: `npm audit` reports 13 findings (3 critical, 4 high, 4 moderate, 2 low), all from the Wasp 0.20.2 tree (nodemailer, zod, and react-router in the SDK; morgan in the server; vitest/vite/esbuild in dev). Upgrade one minor version at a time and commit after each green step: `wasp build`, `npm run test:api`, `qa-probes`, `race-check`, `team-check`, `ratelimit-check`, `e2e-browser`.
+
+| Step | Required changes for this project |
+|---|---|
+| 0.20 → 0.21 | `package.json`: workspaces become `[".wasp/out/*", ".wasp/out/sdk/wasp"]`; remove the `"wasp": "file:…"` dependency; replace `react-router-dom` with `react-router@^7.12.0` and update imports (only `BookingPage.tsx` uses `useLocation`). Add a user-owned `vite.config.ts` with `wasp()` from `wasp/client/vite` as the first plugin. **`.wasp/build` is gone, so use `.wasp/out`:** update `package.json` `build:web`, `Dockerfile.web`, `docker-compose.yml`, and `.github/workflows/deploy.yml`. The client build runs from the repo root (`npx vite build` with `REACT_APP_API_URL`); output stays in `.wasp/out/web-app/build`. CI installs `@wasp.sh/wasp-cli@0.21`. |
+| 0.21 → 0.22 | `app.head` is rendered as JSX: our favicon `<link … />` is already self-closing. Node ≥ 22.22.2. The generated server Dockerfile moves to Alpine 3.23. |
+| 0.22 → 0.23 | TypeScript 5.8.2 → 5.9.3. Node ≥ 24.14.1 (CI already uses 24.x). **The SPA fallback file becomes `200.html`:** change `try_files … /index.html` and the `location = /index.html` block in `deploy/nginx.conf`. |
+| 0.23 → 0.24 | **Convert `main.wasp` (DSL) to `main.wasp.ts` (Wasp Spec)** following https://wasp.sh/docs/0.24/guides/legacy/wasp-dsl. Imports become `import X from "./src/…" with { type: "ref" }`. Add devDependency `vitest@^4.0.16`. `wasp/client/api` is now `ky` (not used here), and **client operations have a 10 s timeout** (all ours are fast). |
+| 0.24 → 0.25 | `react-router@^8.0.1`, `typescript@6.0.3`, `vite@^8.1.0`, `vitest@^4.1.9`. tsconfig: TS 6 no longer auto-includes `@types/*`, so add `"types": ["react", "node"]` and target or lib ES2025, as the guide's `tsconfig.wasp.json` and `tsconfig.src.json` show. |
+| 0.25 → 0.26 | Node ≥ 24.22.1. tsconfig `include` gains `.wasp/out/types/app`. A custom server Dockerfile needs `COPY types .wasp/out/types`. **`PORT` has no default in production**: set `PORT=3001` in the compose and env files. **The health check moves from `/` to `/up`**: update the compose healthcheck and any uptime monitor. Remove `WASP_SERVER_URL`, `WASP_WEB_CLIENT_URL`, and `PORT` from local `.env.server`, and `REACT_APP_API_URL` from `.env.client` (keep them in deploy config). Email inputs on the auth forms become `type="text"`; `scripts/e2e-browser.mjs` already uses `input[name="email"]`. |
+
+Not covered by any of the guides, so verify at each step: Prisma 5.19.1 compatibility, the `wasp/server/auth` helpers and the private `wasp/auth/password` `verifyPassword` used by `team.ts`, the `onBeforeLogin`/`onAfterLogin` hook signatures, and `middlewareConfigFn`.
+
 ### 2.7 Infrastructure (S-01, S-17)
 - Set `"ip": "127.0.0.1"` in `/etc/docker/daemon.json`.
 - Move hosts and users into GitHub `vars`.
