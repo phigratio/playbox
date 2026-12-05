@@ -46,9 +46,9 @@
 |---|---|---|---|
 | U01 | Admin errors such as "fully booked" showed as **green success**. Error detection matched the words "could not", "valid", or "access" | Medium | **Fixed** (typed notice tone) |
 | U02 | After a successful booking, a later failed attempt still showed the old "Ref XXXX" in green | Low | **Fixed** |
-| U03 | Phone booking, walk-in, add-service, and add-snack forms aren't cleared after success, so a double submit creates duplicates | Medium | Open (T-12) |
-| U04 | A signed-in **customer** opening `/admin` sees "Staff sign-in required" plus "Go to sign in", with no sign-out | Low | Open (T-12) |
-| U05 | The landing page always says "daily" even when `openDays` excludes days | Low | Open (T-12) |
+| U03 | Phone booking, walk-in, add-service, and add-snack forms aren't cleared after success, so a double submit creates duplicates | Medium | **Fixed** (T-12): forms clear after success; buttons are disabled while saving |
+| U04 | A signed-in **customer** opening `/admin` sees "Staff sign-in required" plus "Go to sign in", with no sign-out | Low | **Fixed** (T-12): signed-in non-staff see who they are, plus Sign out, Back to Playbox, and My account |
+| U05 | The landing page always says "daily" even when `openDays` excludes days | Low | **Fixed** (T-12): shows "daily", a run such as "Sat–Thu", or a list |
 | U06 | Hard caps: booking page shows at most 12 players and 8 units; admin forms show at most 20 units, whatever the configured capacity | Low | Open |
 | U07 | Initial dates use `Asia/Dhaka` before settings load, which is wrong if the cafe changes timezone | Low | Open |
 | U08 | Availability errors (e.g. party larger than capacity) show as "No open slots" instead of the reason | Low | Open |
@@ -63,9 +63,9 @@
 | U17 | Node version mismatch: CI 24.22.1 vs README 22.12 | Low | Open |
 | U18 | Opening hours past midnight can't be configured (`openingTime < closingTime` enforced) | Low | Open (feature) |
 | U19 | Walk-in capacity counts active visits only; booking check-in doesn't check capacity at all | Medium | **Fixed** (T-10): one occupancy model. Booking check-in swaps the booking's reservation for its visit, so its capacity is unchanged |
-| U20 | Check-out has no confirmation; one mis-tap bills the guest and ends the session with no undo | Medium | Open |
+| U20 | Check-out has no confirmation; one mis-tap bills the guest and ends the session with no undo | Medium | **Fixed** (T-12): check-out asks for confirmation |
 | U21 | On phones, each console tab was as wide as the screen, so only one tab showed (staff couldn't find "Floor & bills") | Medium | **Fixed** (T-01) |
-| U22 | Overview "Bookings today" card says "N still to check in" but N counts every upcoming booking, not today's | Low | Open (T-12) |
+| U22 | Overview "Bookings today" card says "N still to check in" but N counts every upcoming booking, not today's | Low | **Fixed** (T-12): counts only today's confirmed, not-yet-arrived bookings |
 | U24 | `qa-probes.mjs` gave every operation every entity, so a missing `entities:` declaration in `main.wasp` (Q22) was invisible. It now scopes entities per operation from `main.wasp` | Medium | **Fixed** (T-04) |
 | U26 | `updateBookingStatus` didn't declare `CafeSettings`/`CafeService`, so re-confirming a cancelled booking would have crashed in production. Q21 passed only because a crash also counts as "refused". Q21 now also requires a valid re-confirm to succeed | Medium | **Fixed** (T-10) |
 | U27 | Q11 and Q12 depended on the time of day: they only exercised the bug near opening hours | Low | **Fixed** (T-10): both open the cafe all day and use the next whole-hour slot |

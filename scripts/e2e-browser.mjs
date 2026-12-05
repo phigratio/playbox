@@ -29,6 +29,8 @@ async function newPage(label, viewport = { width: 1366, height: 900 }) {
   page.consoleErrors = [];
   page.on("console", (m) => { if (m.type() === "error") page.consoleErrors.push(m.text()); });
   page.on("pageerror", (e) => page.consoleErrors.push(`pageerror: ${e.message}`));
+  page.dialogs = [];
+  page.on("dialog", (dialog) => { page.dialogs.push(dialog.message()); void dialog.accept(); }); // confirm() prompts (check-out, no-show, …)
   page.label = label;
   return { ctx, page };
 }
@@ -113,11 +115,14 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     let n = await notice(page); if (n.error) throw new Error(`walk-in: ${n.text}`);
     const row = page.locator(".visit-row", { hasText: `E2E Walkin ${RUN}` });
     await row.waitFor();
+    if (await form.locator("input").first().inputValue()) throw new Error("walk-in form was not cleared after success (U03)");
     await row.locator("select").selectOption({ index: 1 });
     await row.locator(".icon-action").click();
     await page.waitForTimeout(800); n = await notice(page); if (n.error) throw new Error(`snack: ${n.text}`);
+    const asked = page.dialogs.length;
     await row.getByRole("button", { name: "Check out" }).click();
     await page.waitForTimeout(800); n = await notice(page); if (n.error) throw new Error(`checkout: ${n.text}`);
+    if (page.dialogs.length !== asked + 1 || !/Check out/.test(page.dialogs.at(-1))) throw new Error("check-out did not ask for confirmation (U20)");
     const bill = page.locator(".bill-row", { hasText: `E2E Walkin ${RUN}` });
     await bill.waitFor();
     await shot(page, "floor");
@@ -237,6 +242,12 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
   const { ctx, page } = await newPage("customer");
   await check("customer login", () => login(page, env.PLAYBOX_SEED_CUSTOMER_EMAIL, env.PLAYBOX_SEED_CUSTOMER_PASSWORD));
   await check("customer on /admin sees staff sign-in required", async () => { await page.goto(`${BASE}/admin`); await page.waitForSelector("text=Staff sign-in required", { timeout: 10000 }); await shot(page, "admin"); });
+  await check("customer on /admin can sign out (U04)", async () => {
+    await page.getByRole("button", { name: /Sign out/ }).click();
+    await page.waitForTimeout(1500);
+    await page.goto(`${BASE}/admin`);
+    await page.waitForURL(/login/, { timeout: 10000 });
+  });
   await ctx.close();
 }
 

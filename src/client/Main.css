@@ -14,3 +14,7 @@
 .account-panel .booking-notice{margin:0 0 4px}
 .account-links{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line);font-size:13px;font-weight:700}
 .account-links a,.account-links button{display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:none;color:var(--blue)}
+
+/* T-12 UI fixes */
+.button:disabled{opacity:.55;cursor:not-allowed;transform:none}
+.admin-error-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}

@@ -126,3 +126,11 @@
 - **`updateBookingStatus` → `NO_SHOW`:** only from `CONFIRMED`, only after the start time. Audited as `booking.noShow`. A no-show no longer holds capacity, and it can be re-confirmed through the same capacity check as a cancelled booking (future times only).
 - **Console:** the bookings list also shows still-confirmed bookings from the past 7 days, highlighted as "overdue". Each row shows **Check in** only inside the window ("From 17:30" before it), **No-show** once started (with confirmation), and **Cancel** for bookings that aren't overdue. A `no show` status badge is added. The service cell's "1 unit · 60 min" now sits on its own line (U25).
 - **Tests:** probe Q26 (no-show allowed after start, refused before); Q22 uses a booking at the current hour; `capacity-check.mjs` adds checks for the early-window refusal, no-show before start, a wider window allowing check-in, and a tomorrow booking refused today; `race-check.mjs` temporarily widens hours and the window for its double check-in race. All suites green; e2e 28/28.
+
+## T-12: console UI fixes (2026-12-06)
+- **U03:** `run()` returns success, and `submit()` takes a reset callback. The phone-booking form (keeps date and service), walk-in, add-service, and add-snack forms clear after a successful save. While a save is in flight, every form button and Check out are disabled, so a double click can't create duplicates. Buttons get a `:disabled` style.
+- **U04:** a signed-in customer (or any non-staff session) on `/admin` sees their email, **Sign out and switch account**, **Back to Playbox**, and **My account**. Anonymous visitors still get **Go to sign in**.
+- **U05:** `LandingPage.tsx` `openDaysLabel()` renders "daily", a wrapping run ("Sat–Thu", "Mon–Fri"), a list ("Fri, Sat"), or "currently closed".
+- **U20:** check-out asks "Check out NAME and bill the session now?".
+- **U22:** the overview "still to check in" count only counts today's confirmed bookings that haven't arrived.
+- **Tests:** e2e accepts `confirm()` dialogs and checks that the walk-in form clears, that check-out asks for confirmation, and that a customer can sign out from `/admin` (29/29).
