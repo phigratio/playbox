@@ -16,8 +16,6 @@ jobs:
   build:
     name: Build and verify
     runs-on: ubuntu-latest
-    env:
-      REACT_APP_API_URL: ${{ vars.PLAYBOX_API_URL || 'http://72.62.247.199:8099' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -34,6 +32,8 @@ jobs:
           wasp version
 
       - name: Build backend and frontend
+        env:
+          REACT_APP_API_URL: ${{ vars.PLAYBOX_API_URL || 'http://72.62.247.199:8099' }}
         run: npm run build
 
       - name: Test booking, roles, service capacity, and billing APIs
@@ -91,8 +91,8 @@ jobs:
         if: ${{ steps.ssh-key.outputs.ready == 'true' }}
         uses: appleboy/ssh-action@v1.2.0
         env:
-          PLAYBOX_WEB_URL: ${{ env.PLAYBOX_WEB_URL }}
-          PLAYBOX_API_URL: ${{ env.PLAYBOX_API_URL }}
+          PLAYBOX_WEB_URL: ${{ vars.PLAYBOX_WEB_URL || 'http://72.62.247.199:8098' }}
+          PLAYBOX_API_URL: ${{ vars.PLAYBOX_API_URL || 'http://72.62.247.199:8099' }}
         with:
           host: ${{ vars.PLAYBOX_VPS_HOST || '72.62.247.199' }}
           username: ${{ vars.PLAYBOX_VPS_USER || 'astareoadmin' }}
@@ -161,6 +161,6 @@ jobs:
               exit 1
             fi
 
-            docker compose --env-file .env.production exec -T api node -r dotenv/config bundle/dbSeed.js
+            docker compose --env-file .env.production exec -T -e WASP_DB_SEED_NAME=seedPlaybox api node -r dotenv/config bundle/dbSeed.js
             curl -fsS http://127.0.0.1:8098/ >/dev/null
             docker compose --env-file .env.production ps
