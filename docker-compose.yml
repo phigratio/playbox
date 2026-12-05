@@ -1,0 +1,68 @@
+services:
+  database:
+    image: postgres:16-alpine
+    container_name: playbox-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: playbox
+      POSTGRES_USER: playbox
+      POSTGRES_PASSWORD: ${PLAYBOX_DB_PASSWORD:?Set PLAYBOX_DB_PASSWORD in .env.production}
+    volumes:
+      - playbox_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U playbox -d playbox"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build:
+      context: ./.wasp/build
+      dockerfile: Dockerfile
+    container_name: playbox-api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      DATABASE_URL: postgresql://playbox:${PLAYBOX_DB_PASSWORD}@database:5432/playbox?schema=public
+      WASP_SERVER_URL: ${PLAYBOX_API_URL:?Set PLAYBOX_API_URL in .env.production}
+      WASP_WEB_CLIENT_URL: ${PLAYBOX_WEB_URL:?Set PLAYBOX_WEB_URL in .env.production}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.production}
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST in .env.production}
+      SMTP_PORT: ${SMTP_PORT:?Set SMTP_PORT in .env.production}
+      SMTP_USERNAME: ${SMTP_USERNAME:?Set SMTP_USERNAME in .env.production}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?Set SMTP_PASSWORD in .env.production}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      STAFF_EMAILS: ${STAFF_EMAILS:-}
+      PLAYBOX_SEED_USERS: ${PLAYBOX_SEED_USERS:-false}
+      PLAYBOX_SEED_ADMIN_EMAIL: ${PLAYBOX_SEED_ADMIN_EMAIL:-}
+      PLAYBOX_SEED_ADMIN_PASSWORD: ${PLAYBOX_SEED_ADMIN_PASSWORD:-}
+      PLAYBOX_SEED_STAFF_EMAIL: ${PLAYBOX_SEED_STAFF_EMAIL:-}
+      PLAYBOX_SEED_STAFF_PASSWORD: ${PLAYBOX_SEED_STAFF_PASSWORD:-}
+      PLAYBOX_SEED_CUSTOMER_EMAIL: ${PLAYBOX_SEED_CUSTOMER_EMAIL:-}
+      PLAYBOX_SEED_CUSTOMER_PASSWORD: ${PLAYBOX_SEED_CUSTOMER_PASSWORD:-}
+    depends_on:
+      database:
+        condition: service_healthy
+    ports:
+      - "0.0.0.0:8099:3001"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/').then((response) => process.exit(response.status < 500 ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 60s
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    container_name: playbox-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "0.0.0.0:8098:80"
+
+volumes:
+  playbox_pgdata:

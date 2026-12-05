@@ -1,0 +1,9 @@
+**/node_modules
+.git
+.env*
+INITIAL_CREDENTIALS.txt
+*.log
+uploads
+.wasp/out
+.wasp/build/server/node_modules
+.wasp/build/web-app/node_modules

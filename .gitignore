@@ -1,0 +1,14 @@
+node_modules/
+/.wasp/
+.env.server
+.env.client
+.env.production
+.env.*
+!.env.server.example
+!.env.client.example
+!.env.production.example
+INITIAL_CREDENTIALS.txt
+!.env.production.example
+*.log
+uploads/
+coverage/

@@ -1,0 +1,225 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { logout, useAuth } from "wasp/client/auth";
+import { useAction, useQuery } from "wasp/client/operations";
+import {
+  addSnackCharge,
+  checkInGuest,
+  checkOutGuest,
+  createPhoneBooking,
+  getAdminOverview,
+  getAvailableSlots,
+  markVisitPaid,
+  saveCafeService,
+  saveSnackItem,
+  updateBookingStatus,
+  updateCafeSettings,
+} from "wasp/client/operations";
+import { BarChart3, CalendarDays, Check, Clock3, Coffee, Gamepad2, LogOut, Plus, Save, Settings2, UserRound, Users } from "lucide-react";
+import "./Admin.css";
+import "./ServiceAdmin.css";
+
+const tabs = [
+  { key: "overview", label: "Overview", icon: BarChart3 },
+  { key: "bookings", label: "Bookings", icon: CalendarDays },
+  { key: "floor", label: "Floor & bills", icon: Users },
+  { key: "services", label: "Services & rates", icon: Gamepad2 },
+  { key: "setup", label: "Cafe setup", icon: Settings2 },
+];
+
+const todayKey = (timeZone = "Asia/Dhaka") => {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  return `${parts.find((part) => part.type === "year")?.value}-${parts.find((part) => part.type === "month")?.value}-${parts.find((part) => part.type === "day")?.value}`;
+};
+
+const money = (amount: number, currency = "BDT") => new Intl.NumberFormat("en-BD", {
+  style: "currency",
+  currency,
+  maximumFractionDigits: 0,
+}).format(amount);
+
+export default function AdminDashboard() {
+  const { data: currentUser } = useAuth();
+  const isAdmin = currentUser?.role === "ADMIN";
+  const { data, error, refetch } = useQuery(getAdminOverview);
+  const [tab, setTab] = useState("overview");
+  const [notice, setNotice] = useState("");
+  const [settings, setSettings] = useState<any>(null);
+  const [phoneBooking, setPhoneBooking] = useState({ name: "", phone: "", date: todayKey(), startTime: "", partySize: 2, serviceId: "default-ps5", units: 1, notes: "" });
+  const [walkIn, setWalkIn] = useState({ name: "", phone: "", partySize: 1, serviceId: "default-ps5", units: 1 });
+  const [serviceDraft, setServiceDraft] = useState({ name: "", category: "Games", description: "", billingUnit: "HOURLY", price: "", durationMinutes: 60, capacity: 1 });
+  const [snackDraft, setSnackDraft] = useState({ name: "", category: "Snacks", price: "" });
+  const phoneSlots = useQuery(getAvailableSlots, {
+    date: phoneBooking.date,
+    partySize: phoneBooking.partySize,
+    serviceId: phoneBooking.serviceId,
+    units: phoneBooking.units,
+  });
+
+  const addPhoneBooking = useAction(createPhoneBooking);
+  const checkIn = useAction(checkInGuest);
+  const checkOut = useAction(checkOutGuest);
+  const addSnack = useAction(addSnackCharge);
+  const markPaid = useAction(markVisitPaid);
+  const saveService = useAction(saveCafeService);
+  const saveSnack = useAction(saveSnackItem);
+  const setBookingStatus = useAction(updateBookingStatus);
+  const saveSettings = useAction(updateCafeSettings);
+
+  const services = data?.services ?? [];
+  const snacks = data?.snacks ?? [];
+  const phoneService = services.find((service: any) => service.id === phoneBooking.serviceId);
+  const walkInService = services.find((service: any) => service.id === walkIn.serviceId);
+  const currency = data?.settings?.currency ?? "BDT";
+  const activeVisits = data?.visits?.filter((visit: any) => !visit.checkOutAt) ?? [];
+  const visibleTabs = isAdmin ? tabs : tabs.filter((item) => item.key === "bookings" || item.key === "floor");
+  const analytics = data?.analytics;
+  const maxRevenue = Math.max(1, ...(analytics?.dailyRevenue?.map((row: any) => row.revenue) ?? [0]));
+
+  useEffect(() => {
+    if (data?.settings) setSettings(data.settings);
+  }, [data?.settings]);
+
+  useEffect(() => {
+    if (!isAdmin && tab === "overview") setTab("bookings");
+  }, [isAdmin, tab]);
+
+  useEffect(() => {
+    const activeServices = services.filter((service: any) => service.active);
+    if (!activeServices.length) return;
+    if (!activeServices.some((service: any) => service.id === phoneBooking.serviceId)) {
+      setPhoneBooking((current) => ({ ...current, serviceId: activeServices[0].id, startTime: "", units: 1 }));
+    }
+    if (!activeServices.some((service: any) => service.id === walkIn.serviceId)) {
+      setWalkIn((current) => ({ ...current, serviceId: activeServices[0].id, units: 1 }));
+    }
+  }, [services, phoneBooking.serviceId, walkIn.serviceId]);
+
+  const run = async (action: (args: any) => Promise<any>, args: any, success: string) => {
+    setNotice("");
+    try {
+      await action(args);
+      setNotice(success);
+      await refetch();
+    } catch (caught) {
+      setNotice(caught instanceof Error ? caught.message : "The change could not be saved.");
+    }
+  };
+
+  if (error) {
+    return <main className="admin-error"><a className="brand-mark" href="/">PLAYBOX<span>+</span></a><h1>Staff sign-in required</h1><p>Sign in with a Playbox staff or admin account to open cafe operations.</p><a className="button button-primary" href="/login">Go to sign in</a></main>;
+  }
+
+  const submit = (action: (args: any) => Promise<any>, success: string) => (event: FormEvent<HTMLFormElement>, args: any) => {
+    event.preventDefault();
+    void run(action, args, success);
+  };
+
+  return (
+    <main className="admin-app">
+      <aside className="admin-sidebar">
+        <a className="brand-mark" href="/">PLAYBOX<span>+</span></a>
+        <p className="sidebar-label">Cafe operations</p>
+        <nav className="admin-nav" aria-label="Cafe operations">
+          {visibleTabs.map(({ key, label, icon: Icon }) => <button type="button" key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}><Icon size={18} />{label}</button>)}
+        </nav>
+        <div className="sidebar-bottom"><span className="status-chip"><span className="live-dot" />Floor open</span><button className="logout-button" onClick={() => logout()}><LogOut size={16} />Sign out</button></div>
+      </aside>
+
+      <section className="admin-main">
+        <header className="admin-topbar">
+          <div>
+            <p className="eyebrow">{new Date().toLocaleDateString("en-BD", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: data?.settings?.timeZone ?? "Asia/Dhaka" })}</p>
+            <h1>{tabs.find((item) => item.key === tab)?.label}</h1>
+          </div>
+          <a className="button button-primary compact-button" href="/book">Customer booking page</a>
+        </header>
+        {notice && <div className={`admin-notice ${notice.includes("could not") || notice.includes("valid") || notice.includes("access") ? "error" : ""}`} role="status">{notice}</div>}
+
+        {isAdmin && tab === "overview" && <div className="admin-content">
+          <div className="metric-strip">
+            <article><span>Revenue this week</span><strong>{money(analytics?.totalRevenue ?? 0, currency)}</strong><small>Completed visit bills</small></article>
+            <article><span>Guests today</span><strong>{analytics?.visitsToday ?? 0}</strong><small>{analytics?.activeVisits ?? 0} currently playing</small></article>
+            <article><span>Bookings today</span><strong>{analytics?.bookingsToday ?? 0}</strong><small>{data?.bookings?.filter((booking: any) => booking.status === "CONFIRMED" && !booking.visit).length ?? 0} still to check in</small></article>
+            <article><span>Average bill</span><strong>{money(analytics?.averageSpend ?? 0, currency)}</strong><small>Per completed visit</small></article>
+          </div>
+
+          <div className="overview-grid">
+            <section className="report-panel">
+              <div className="panel-heading"><div><p className="eyebrow">Last seven days</p><h2>Revenue</h2></div><span className="report-total">{money(analytics?.totalRevenue ?? 0, currency)}</span></div>
+              <div className="revenue-chart" role="img" aria-label="Revenue by day for the last seven days">
+                {(analytics?.dailyRevenue ?? []).map((row: any) => <div className="chart-column" key={row.date}><div className="bar-track"><span style={{ height: `${Math.max(3, (row.revenue / maxRevenue) * 100)}%` }} /></div><small>{new Date(`${row.date}T12:00:00`).toLocaleDateString("en", { weekday: "short" })}</small><b>{row.revenue ? money(row.revenue, currency) : "-"}</b></div>)}
+              </div>
+            </section>
+            <section className="report-panel snack-report">
+              <div className="panel-heading"><div><p className="eyebrow">Counter sales</p><h2>Top snacks</h2></div><Coffee size={19} /></div>
+              {analytics?.topSnacks?.length ? analytics.topSnacks.map((snack: any) => <div className="rank-row" key={snack.name}><span>{snack.name}</span><strong>{snack.quantity} sold</strong></div>) : <p className="empty-note">Snack sales will appear after the first visit is billed.</p>}
+            </section>
+          </div>
+
+          <section className="table-panel service-performance">
+            <div className="panel-heading"><div><p className="eyebrow">Last seven days</p><h2>Service performance</h2></div><button className="text-action" onClick={() => setTab("services")}>Manage services <span>↗</span></button></div>
+            {analytics?.serviceSales?.length ? <div className="performance-table"><div className="performance-header"><span>Service</span><span>Sessions</span><span>Service sales</span><span>Strongest hour</span></div>{analytics.serviceSales.map((service: any) => { const peak = (analytics.serviceByHour ?? []).filter((row: any) => row.serviceName === service.serviceName).sort((a: any, b: any) => b.visits - a.visits || b.sales - a.sales)[0]; return <div className="performance-row" key={service.serviceName}><strong>{service.serviceName}</strong><span>{service.visits}</span><strong>{money(service.sales, currency)}</strong><span>{peak ? `${peak.hour} · ${peak.visits} visits` : "-"}</span></div>; })}</div> : <p className="empty-note">Service sales and busy hours will appear as sessions are checked out.</p>}
+          </section>
+
+          <section className="table-panel"><div className="panel-heading"><div><p className="eyebrow">Coming up</p><h2>Today's bookings</h2></div><button className="text-action" onClick={() => setTab("bookings")}>All bookings <span>↗</span></button></div><BookingTable bookings={(data?.bookings ?? []).filter((booking: any) => booking.bookingDay.toString().slice(0, 10) === todayKey(settings?.timeZone)).slice(0, 6)} onCheckIn={(bookingId) => void run(checkIn, { bookingId }, "Guest checked in.")} onCancel={(bookingId) => void run(setBookingStatus, { bookingId, status: "CANCELLED" }, "Booking cancelled.")} />{!data?.bookings?.length && <p className="empty-note">No bookings yet. Add a phone booking or share the public booking page.</p>}</section>
+        </div>}
+
+        {tab === "bookings" && <div className="admin-content split-content">
+          <section className="table-panel"><div className="panel-heading"><div><p className="eyebrow">Online + phone</p><h2>Reservations</h2></div><span className="count-pill">{data?.bookings?.length ?? 0}</span></div><BookingTable bookings={data?.bookings ?? []} onCheckIn={(bookingId) => void run(checkIn, { bookingId }, "Guest checked in.")} onCancel={(bookingId) => void run(setBookingStatus, { bookingId, status: "CANCELLED" }, "Booking cancelled.")} /></section>
+          <section className="form-panel"><div className="panel-heading"><div><p className="eyebrow">Phone / counter</p><h2>Book a slot</h2></div><CalendarDays size={19} /></div>
+            <form className="stack-form" onSubmit={(event) => submit(addPhoneBooking, "Phone booking added.")(event, phoneBooking)}>
+              <label>Guest name<input required minLength={2} value={phoneBooking.name} onChange={(event) => setPhoneBooking({ ...phoneBooking, name: event.target.value })} /></label>
+              <label>Phone<input required minLength={6} value={phoneBooking.phone} onChange={(event) => setPhoneBooking({ ...phoneBooking, phone: event.target.value })} /></label>
+              <label>Service<select required value={phoneBooking.serviceId} onChange={(event) => setPhoneBooking({ ...phoneBooking, serviceId: event.target.value, units: 1, startTime: "" })}>{services.filter((service: any) => service.active).map((service: any) => <option value={service.id} key={service.id}>{service.name} · {money(service.price, currency)} {service.billingUnit === "HOURLY" ? "/ unit / hr" : "/ unit"}</option>)}</select></label>
+              <div className="form-two"><label>Date<input type="date" min={todayKey(settings?.timeZone)} required value={phoneBooking.date} onChange={(event) => setPhoneBooking({ ...phoneBooking, date: event.target.value, startTime: "" })} /></label><label>Available time<select required value={phoneBooking.startTime} onChange={(event) => setPhoneBooking({ ...phoneBooking, startTime: event.target.value })}><option value="">Choose a slot</option>{(phoneSlots.data?.slots ?? []).map((slot: any) => <option value={slot.startTime} key={slot.startTime}>{slot.startTime} · {slot.spotsLeft} units open</option>)}</select></label></div>
+              <div className="form-two"><label>Players<input type="number" min="1" max={settings?.capacity ?? 32} required value={phoneBooking.partySize} onChange={(event) => setPhoneBooking({ ...phoneBooking, partySize: Number(event.target.value) })} /></label><label>Service units<select value={phoneBooking.units} onChange={(event) => setPhoneBooking({ ...phoneBooking, units: Number(event.target.value), startTime: "" })}>{Array.from({ length: Math.max(1, Math.min(20, Number(phoneService?.capacity ?? 1))) }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}</select></label></div>
+              <label>Notes<input value={phoneBooking.notes} onChange={(event) => setPhoneBooking({ ...phoneBooking, notes: event.target.value })} placeholder="Optional" /></label>
+              <button className="button button-primary" type="submit"><Plus size={16} /> Add phone booking</button>
+            </form>
+          </section>
+        </div>}
+
+        {isAdmin && tab === "services" && <div className="admin-content split-content">
+          <section className="table-panel"><div className="panel-heading"><div><p className="eyebrow">Customer-facing offers</p><h2>Games and services</h2></div><span className="count-pill">{services.filter((service: any) => service.active).length} live</span></div><div className="service-admin-list">{services.map((service: any) => <article className="service-admin-row" key={service.id}><div><strong>{service.name}</strong><small>{service.category} · {service.durationMinutes} min · {service.capacity} units</small><span>{service.billingUnit === "HOURLY" ? "Hourly" : "Fixed session"} · {money(service.price, currency)} per unit</span></div><button className={`availability-toggle ${service.active ? "available" : ""}`} onClick={() => void run(saveService, { ...service, price: Number(service.price), active: !service.active }, service.active ? "Service hidden from customers." : "Service available for booking.")}>{service.active ? "Visible" : "Hidden"}</button></article>)}</div></section>
+          <section className="form-panel"><div className="panel-heading"><div><p className="eyebrow">Configure an offer</p><h2>Add a service</h2></div><Gamepad2 size={19} /></div><form className="stack-form" onSubmit={(event) => submit(saveService, "Service added.")(event, { ...serviceDraft, price: Number(serviceDraft.price), active: true })}><label>Service name<input required minLength={2} maxLength={60} value={serviceDraft.name} onChange={(event) => setServiceDraft({ ...serviceDraft, name: event.target.value })} placeholder="e.g. Pool table" /></label><label>What's included<input maxLength={200} value={serviceDraft.description} onChange={(event) => setServiceDraft({ ...serviceDraft, description: event.target.value })} placeholder="Short customer-facing description" /></label><div className="form-two"><label>Category<input required maxLength={40} value={serviceDraft.category} onChange={(event) => setServiceDraft({ ...serviceDraft, category: event.target.value })} /></label><label>Billing<select value={serviceDraft.billingUnit} onChange={(event) => setServiceDraft({ ...serviceDraft, billingUnit: event.target.value })}><option value="HOURLY">Per unit / hour</option><option value="FIXED_SESSION">Per unit / session</option></select></label></div><label>Price per unit<input type="number" min="0" step="1" required value={serviceDraft.price} onChange={(event) => setServiceDraft({ ...serviceDraft, price: event.target.value })} /></label><div className="form-two"><label>Session duration<select value={serviceDraft.durationMinutes} onChange={(event) => setServiceDraft({ ...serviceDraft, durationMinutes: Number(event.target.value) })}>{[30, 60, 90, 120, 180, 240].map((minutes) => <option value={minutes} key={minutes}>{minutes} minutes</option>)}</select></label><label>Parallel units<input type="number" min="1" max="500" required value={serviceDraft.capacity} onChange={(event) => setServiceDraft({ ...serviceDraft, capacity: Number(event.target.value) })} /></label></div><button className="button button-primary" type="submit"><Plus size={16} /> Add service</button></form></section>
+        </div>}
+
+        {tab === "floor" && <div className="admin-content split-content">
+          <section className="table-panel"><div className="panel-heading"><div><p className="eyebrow">Live check-ins</p><h2>On the floor</h2></div><span className="count-pill">{activeVisits.length} active</span></div>{activeVisits.length ? <div className="visit-list">{activeVisits.map((visit: any) => <article className="visit-row" key={visit.id}><div className="visit-identity"><span className="avatar-mark"><UserRound size={17} /></span><div><strong>{visit.name}</strong><small>{visit.serviceName} · {visit.units} units · {visit.partySize} players · in at {new Date(visit.checkInAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small></div></div><div className="visit-snacks">{visit.snackOrders.map((order: any) => <span key={order.id}>{order.quantity} × {order.snackName}</span>)}</div><div className="visit-actions"><select aria-label={`Add snack for ${visit.name}`} id={`snack-${visit.id}`} defaultValue=""><option value="" disabled>Snack…</option>{snacks.filter((item: any) => item.available).map((item: any) => <option value={item.id} key={item.id}>{item.name} · {money(item.price, currency)}</option>)}</select><button className="icon-action" title="Add selected snack" onClick={() => { const select = document.getElementById(`snack-${visit.id}`) as HTMLSelectElement; if (select.value) void run(addSnack, { visitId: visit.id, snackItemId: select.value, quantity: 1 }, "Snack added to the tab."); }}><Plus size={16} /></button><button className="button button-dark compact-button" onClick={() => void run(checkOut, { visitId: visit.id }, "Session billed. Collect payment at the counter.")}>Check out</button></div></article>)}</div> : <p className="empty-note">No active sessions. Check in a booking or start a walk-in.</p>}</section>
+          <section className="form-panel"><div className="panel-heading"><div><p className="eyebrow">Walk-in</p><h2>Start a session</h2></div><Clock3 size={19} /></div><form className="stack-form" onSubmit={(event) => submit(checkIn, "Walk-in checked in.")(event, walkIn)}><label>Guest or group name<input required minLength={2} value={walkIn.name} onChange={(event) => setWalkIn({ ...walkIn, name: event.target.value })} /></label><label>Phone<input value={walkIn.phone} onChange={(event) => setWalkIn({ ...walkIn, phone: event.target.value })} /></label><label>Service<select required value={walkIn.serviceId} onChange={(event) => setWalkIn({ ...walkIn, serviceId: event.target.value, units: 1 })}>{services.filter((service: any) => service.active).map((service: any) => <option value={service.id} key={service.id}>{service.name} · {money(service.price, currency)}</option>)}</select></label><div className="form-two"><label>Players<input type="number" min="1" max={data?.settings?.capacity ?? 32} required value={walkIn.partySize} onChange={(event) => setWalkIn({ ...walkIn, partySize: Number(event.target.value) })} /></label><label>Service units<select value={walkIn.units} onChange={(event) => setWalkIn({ ...walkIn, units: Number(event.target.value) })}>{Array.from({ length: Math.max(1, Math.min(20, Number(walkInService?.capacity ?? 1))) }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}</select></label></div><button className="button button-primary" type="submit"><Check size={16} /> Check in now</button></form></section>
+          <section className="table-panel bills-panel"><div className="panel-heading"><div><p className="eyebrow">Ready at the counter</p><h2>Unpaid bills</h2></div></div><div className="bill-list">{(data?.visits ?? []).filter((visit: any) => visit.checkOutAt && visit.payment !== "PAID").map((visit: any) => <div className="bill-row" key={visit.id}><div><strong>{visit.name} · {visit.serviceName}</strong><small>{visit.billedHours} hr · {visit.units} units · {visit.partySize} players</small></div><strong>{money(visit.billTotal, currency)}</strong><button className="button button-primary compact-button" onClick={() => void run(markPaid, { visitId: visit.id }, "Payment recorded.")}>Paid</button></div>)}{!(data?.visits ?? []).some((visit: any) => visit.checkOutAt && visit.payment !== "PAID") && <p className="empty-note">No unpaid bills.</p>}</div></section>
+        </div>}
+
+        {isAdmin && tab === "setup" && settings && <div className="admin-content setup-layout">
+          <section className="form-panel settings-panel"><div className="panel-heading"><div><p className="eyebrow">Customer-facing availability</p><h2>Hours and homepage</h2></div><Settings2 size={19} /></div>
+            <form className="stack-form" onSubmit={(event) => submit(saveSettings, "Cafe settings saved.")(event, settings)}>
+              <div className="setup-section-title"><p className="eyebrow">Homepage</p><span>Changes appear on the customer site</span></div>
+              <label>Brand name<input maxLength={40} required value={settings.brandName} onChange={(event) => setSettings({ ...settings, brandName: event.target.value })} /></label>
+              <div className="form-two"><label>Headline line one<input maxLength={50} required value={settings.heroTitleLine1} onChange={(event) => setSettings({ ...settings, heroTitleLine1: event.target.value })} /></label><label>Headline line two<input maxLength={50} required value={settings.heroTitleLine2} onChange={(event) => setSettings({ ...settings, heroTitleLine2: event.target.value })} /></label></div>
+              <label>Eyebrow<input maxLength={70} value={settings.heroEyebrow} onChange={(event) => setSettings({ ...settings, heroEyebrow: event.target.value })} /></label>
+              <label>Supporting copy<textarea maxLength={240} rows={3} required value={settings.heroBody} onChange={(event) => setSettings({ ...settings, heroBody: event.target.value })} /></label>
+              <label>Hero image URL<input type="url" required value={settings.heroImageUrl} onChange={(event) => setSettings({ ...settings, heroImageUrl: event.target.value })} /></label>
+              <div className="form-two"><label>Address<input maxLength={120} value={settings.address} onChange={(event) => setSettings({ ...settings, address: event.target.value })} /></label><label>Footer tagline<input maxLength={100} value={settings.tagline} onChange={(event) => setSettings({ ...settings, tagline: event.target.value })} /></label></div>
+              <div className="setup-section-title"><p className="eyebrow">Availability</p><span>Bookings use these days and local times</span></div>
+              <div className="form-two"><label>Opens<input type="time" required value={settings.openingTime} onChange={(event) => setSettings({ ...settings, openingTime: event.target.value })} /></label><label>Closes<input type="time" required value={settings.closingTime} onChange={(event) => setSettings({ ...settings, closingTime: event.target.value })} /></label></div>
+              <fieldset className="days-field"><legend>Open days</legend><div className="day-picker">{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day, index) => { const selected = String(settings.openDays).split(",").includes(String(index)); return <label key={day} className={selected ? "day-selected" : ""}><input type="checkbox" checked={selected} onChange={() => { const days = new Set(String(settings.openDays).split(",").filter(Boolean)); selected ? days.delete(String(index)) : days.add(String(index)); setSettings({ ...settings, openDays: [...days].sort().join(",") }); }} />{day}</label>; })}</div></fieldset>
+              <div className="form-two"><label>Slot length<select value={settings.slotMinutes} onChange={(event) => setSettings({ ...settings, slotMinutes: Number(event.target.value) })}><option value="30">30 minutes</option><option value="60">1 hour</option><option value="90">1.5 hours</option><option value="120">2 hours</option></select></label><label>Player capacity<input type="number" min="1" max="500" required value={settings.capacity} onChange={(event) => setSettings({ ...settings, capacity: Number(event.target.value) })} /></label></div>
+              <label>Currency code<input maxLength={4} required value={settings.currency} onChange={(event) => setSettings({ ...settings, currency: event.target.value.toUpperCase() })} /></label>
+              <div className="form-two"><label>Phone number<input value={settings.phone} onChange={(event) => setSettings({ ...settings, phone: event.target.value })} /></label><label>Cafe timezone<input maxLength={64} required value={settings.timeZone} onChange={(event) => setSettings({ ...settings, timeZone: event.target.value })} placeholder="Asia/Dhaka" /></label></div>
+              <button className="button button-primary" type="submit"><Save size={16} /> Save cafe settings</button>
+            </form>
+          </section>
+
+          <section className="form-panel menu-editor"><div className="panel-heading"><div><p className="eyebrow">Visible to customers</p><h2>Snack menu</h2></div><Coffee size={19} /></div><div className="menu-admin-list">{snacks.map((snack: any) => <div className="menu-admin-row" key={snack.id}><div><strong>{snack.name}</strong><small>{snack.category} · {money(snack.price, currency)}</small></div><button className={`availability-toggle ${snack.available ? "available" : ""}`} onClick={() => void run(saveSnack, { ...snack, available: !snack.available }, snack.available ? "Menu item hidden." : "Menu item visible to customers.")}>{snack.available ? "Visible" : "Hidden"}</button></div>)}</div>
+            <form className="stack-form snack-form" onSubmit={(event) => submit(saveSnack, "Snack added to the menu.")(event, { ...snackDraft, price: Number(snackDraft.price), available: true })}><label>New item<input required minLength={2} value={snackDraft.name} onChange={(event) => setSnackDraft({ ...snackDraft, name: event.target.value })} placeholder="e.g. Iced coffee" /></label><div className="form-two"><label>Category<input required value={snackDraft.category} onChange={(event) => setSnackDraft({ ...snackDraft, category: event.target.value })} /></label><label>Price<input type="number" min="0" step="1" required value={snackDraft.price} onChange={(event) => setSnackDraft({ ...snackDraft, price: event.target.value })} /></label></div><button className="button button-dark" type="submit"><Plus size={16} /> Add menu item</button></form>
+          </section>
+        </div>}
+      </section>
+    </main>
+  );
+}
+
+function BookingTable({ bookings, onCheckIn, onCancel }: { bookings: any[]; onCheckIn: (id: string) => void; onCancel: (id: string) => void }) {
+  if (!bookings.length) return <p className="empty-note">No reservations for this view.</p>;
+  return <div className="booking-table-wrap"><table className="booking-table"><thead><tr><th>Guest</th><th>When</th><th>Service</th><th>Players</th><th>Source</th><th>Status</th><th>Action</th></tr></thead><tbody>{bookings.map((booking) => <tr key={booking.id}><td><strong>{booking.name}</strong><small>{booking.phone}</small></td><td>{new Date(`${booking.bookingDay.toString().slice(0, 10)}T12:00:00`).toLocaleDateString("en", { day: "numeric", month: "short" })}<small>{booking.startTime}</small></td><td><strong>{booking.serviceName}</strong><small>{booking.units} units · {booking.durationMinutes} min</small></td><td>{booking.partySize}</td><td><span className="source-tag">{booking.source === "PHONE" ? "Phone" : "Online"}</span></td><td><span className={`booking-status ${booking.status.toLowerCase()}`}>{booking.status.replace("_", " ").toLowerCase()}</span></td><td><div className="table-actions">{!booking.visit && booking.status === "CONFIRMED" && <button className="text-action" onClick={() => onCheckIn(booking.id)}>Check in</button>}{!booking.visit && booking.status === "CONFIRMED" && <button className="cancel-action" title="Cancel booking" onClick={() => onCancel(booking.id)}>Cancel</button>}</div></td></tr>)}</tbody></table></div>;
+}

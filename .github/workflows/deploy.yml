@@ -1,0 +1,166 @@
+name: Playbox CI/CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playbox-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and verify
+    runs-on: ubuntu-latest
+    env:
+      REACT_APP_API_URL: ${{ vars.PLAYBOX_API_URL || 'http://72.62.247.199:8099' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.1"
+          cache: npm
+
+      - name: Install Wasp 0.20.2
+        run: |
+          npm install --global @wasp.sh/wasp-cli@0.20.2
+          wasp version
+
+      - name: Build backend and frontend
+        run: npm run build
+
+      - name: Test booking, roles, service capacity, and billing APIs
+        run: npm run test:api
+
+      - name: Package production bundle
+        run: tar -czf playbox-deploy.tar.gz .wasp/build docker-compose.yml Dockerfile.web .dockerignore deploy
+
+      - name: Upload bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: playbox-deploy
+          path: playbox-deploy.tar.gz
+          retention-days: 3
+
+  deploy:
+    name: Deploy to astareo-vps-1
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check deployment credential
+        id: ssh-key
+        env:
+          PLAYBOX_SSH_PRIVATE_KEY: ${{ secrets.PLAYBOX_SSH_PRIVATE_KEY }}
+        run: |
+          if [ -n "$PLAYBOX_SSH_PRIVATE_KEY" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Explain skipped deployment
+        if: ${{ steps.ssh-key.outputs.ready != 'true' }}
+        run: echo "::notice::Add the PLAYBOX_SSH_PRIVATE_KEY repository secret to enable VPS deployment."
+
+      - name: Download bundle
+        if: ${{ steps.ssh-key.outputs.ready == 'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: playbox-deploy
+
+      - name: Upload bundle to VPS
+        if: ${{ steps.ssh-key.outputs.ready == 'true' }}
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ vars.PLAYBOX_VPS_HOST || '72.62.247.199' }}
+          username: ${{ vars.PLAYBOX_VPS_USER || 'astareoadmin' }}
+          key: ${{ secrets.PLAYBOX_SSH_PRIVATE_KEY }}
+          passphrase: ${{ secrets.PLAYBOX_SSH_PASSPHRASE }}
+          source: playbox-deploy.tar.gz
+          target: /tmp
+
+      - name: Deploy and seed database
+        if: ${{ steps.ssh-key.outputs.ready == 'true' }}
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          PLAYBOX_WEB_URL: ${{ env.PLAYBOX_WEB_URL }}
+          PLAYBOX_API_URL: ${{ env.PLAYBOX_API_URL }}
+        with:
+          host: ${{ vars.PLAYBOX_VPS_HOST || '72.62.247.199' }}
+          username: ${{ vars.PLAYBOX_VPS_USER || 'astareoadmin' }}
+          key: ${{ secrets.PLAYBOX_SSH_PRIVATE_KEY }}
+          passphrase: ${{ secrets.PLAYBOX_SSH_PASSPHRASE }}
+          command_timeout: 30m
+          envs: PLAYBOX_WEB_URL,PLAYBOX_API_URL
+          script: |
+            set -eu
+            APP_DIR="$HOME/projects/muqtu/playbox"
+            mkdir -p "$APP_DIR"
+            rm -rf "$APP_DIR/.wasp/build"
+            tar -xzf /tmp/playbox-deploy.tar.gz -C "$APP_DIR"
+            rm -f /tmp/playbox-deploy.tar.gz
+
+            cd "$APP_DIR"
+            if [ ! -f .env.production ]; then
+              DB_PASSWORD="$(openssl rand -hex 32)"
+              JWT_SECRET="$(openssl rand -hex 32)"
+              ADMIN_PASSWORD="$(openssl rand -hex 20)"
+              STAFF_PASSWORD="$(openssl rand -hex 20)"
+              CUSTOMER_PASSWORD="$(openssl rand -hex 20)"
+              cat > .env.production <<EOF
+            PLAYBOX_DB_PASSWORD=${DB_PASSWORD}
+            JWT_SECRET=${JWT_SECRET}
+            PLAYBOX_WEB_URL=${PLAYBOX_WEB_URL}
+            PLAYBOX_API_URL=${PLAYBOX_API_URL}
+            SMTP_HOST=127.0.0.1
+            SMTP_PORT=25
+            SMTP_USERNAME=not-configured
+            SMTP_PASSWORD=not-configured
+            ADMIN_EMAILS=admin@example.com
+            STAFF_EMAILS=staff@example.com
+            PLAYBOX_SEED_USERS=true
+            PLAYBOX_SEED_ADMIN_EMAIL=admin@example.com
+            PLAYBOX_SEED_ADMIN_PASSWORD=${ADMIN_PASSWORD}
+            PLAYBOX_SEED_STAFF_EMAIL=staff@example.com
+            PLAYBOX_SEED_STAFF_PASSWORD=${STAFF_PASSWORD}
+            PLAYBOX_SEED_CUSTOMER_EMAIL=guest@example.com
+            PLAYBOX_SEED_CUSTOMER_PASSWORD=${CUSTOMER_PASSWORD}
+            EOF
+              chmod 600 .env.production
+              cat > INITIAL_CREDENTIALS.txt <<EOF
+            Playbox demo accounts (change passwords before production use)
+            Admin: admin@example.com / ${ADMIN_PASSWORD}
+            Staff: staff@example.com / ${STAFF_PASSWORD}
+            Customer: guest@example.com / ${CUSTOMER_PASSWORD}
+            EOF
+              chmod 600 INITIAL_CREDENTIALS.txt
+            else
+              sed -i "s|^PLAYBOX_WEB_URL=.*|PLAYBOX_WEB_URL=${PLAYBOX_WEB_URL}|" .env.production
+              sed -i "s|^PLAYBOX_API_URL=.*|PLAYBOX_API_URL=${PLAYBOX_API_URL}|" .env.production
+              chmod 600 .env.production
+            fi
+
+            docker compose --env-file .env.production up -d --build
+
+            API_STATE=starting
+            for attempt in $(seq 1 60); do
+              API_STATE="$(docker inspect --format='{{.State.Health.Status}}' playbox-api 2>/dev/null || true)"
+              if [ "$API_STATE" = healthy ]; then break; fi
+              sleep 2
+            done
+            if [ "$API_STATE" != healthy ]; then
+              docker compose --env-file .env.production logs --tail 100 api
+              exit 1
+            fi
+
+            docker compose --env-file .env.production exec -T api node -r dotenv/config bundle/dbSeed.js
+            curl -fsS http://127.0.0.1:8098/ >/dev/null
+            docker compose --env-file .env.production ps

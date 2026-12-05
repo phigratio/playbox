@@ -1,0 +1,154 @@
+app Playbox {
+  wasp: {
+    version: "^0.20.0"
+  },
+  title: "Playbox",
+  db: {
+    seeds: [
+      import { seedPlaybox } from "@src/server/seed",
+    ]
+  },
+  auth: {
+    userEntity: User,
+    methods: {
+      email: {
+        fromField: {
+          name: "Playbox",
+          email: "hello@playbox.local"
+        },
+        emailVerification: {
+          clientRoute: EmailVerificationRoute
+        },
+        passwordReset: {
+          clientRoute: PasswordResetRoute
+        },
+        userSignupFields: import { getEmailUserFields } from "@src/server/userSignupFields"
+      }
+    },
+    onAuthFailedRedirectTo: "/login",
+    onAuthSucceededRedirectTo: "/"
+  },
+  client: {
+    rootComponent: import App from "@src/client/App"
+  },
+  emailSender: {
+    provider: SMTP,
+    defaultFrom: {
+      name: "Playbox",
+      email: "hello@playbox.local"
+    }
+  }
+}
+
+route LandingRoute { path: "/", to: LandingPage }
+page LandingPage {
+  authRequired: false,
+  component: import LandingPage from "@src/client/LandingPage"
+}
+
+route BookingRoute { path: "/book", to: BookingPage }
+page BookingPage {
+  authRequired: false,
+  component: import BookingPage from "@src/client/BookingPage"
+}
+
+route LoginRoute { path: "/login", to: LoginPage }
+page LoginPage {
+  authRequired: false,
+  component: import { LoginPage } from "@src/client/AuthPages"
+}
+
+route SignupRoute { path: "/signup", to: SignupPage }
+page SignupPage {
+  authRequired: false,
+  component: import { SignupPage } from "@src/client/AuthPages"
+}
+
+route EmailVerificationRoute { path: "/email-verification", to: EmailVerificationPage }
+page EmailVerificationPage {
+  authRequired: false,
+  component: import { EmailVerificationPage } from "@src/client/AuthPages"
+}
+
+route RequestPasswordResetRoute { path: "/request-password-reset", to: RequestPasswordResetPage }
+page RequestPasswordResetPage {
+  authRequired: false,
+  component: import { RequestPasswordResetPage } from "@src/client/AuthPages"
+}
+
+route PasswordResetRoute { path: "/password-reset", to: PasswordResetPage }
+page PasswordResetPage {
+  authRequired: false,
+  component: import { PasswordResetPage } from "@src/client/AuthPages"
+}
+
+route AdminRoute { path: "/admin", to: AdminPage }
+page AdminPage {
+  authRequired: true,
+  component: import AdminDashboard from "@src/client/AdminDashboard"
+}
+
+query getPublicCafeData {
+  fn: import { getPublicCafeData } from "@src/server/operations",
+  entities: [CafeSettings, SnackItem, CafeService]
+}
+
+query getAvailableSlots {
+  fn: import { getAvailableSlots } from "@src/server/operations",
+  entities: [CafeSettings, Booking, CafeService]
+}
+
+action createBooking {
+  fn: import { createBooking } from "@src/server/operations",
+  entities: [CafeSettings, Booking, CafeService]
+}
+
+query getAdminOverview {
+  fn: import { getAdminOverview } from "@src/server/operations",
+  entities: [CafeSettings, Booking, Visit, SnackItem, SnackOrder, CafeService]
+}
+
+action createPhoneBooking {
+  fn: import { createPhoneBooking } from "@src/server/operations",
+  entities: [CafeSettings, Booking, CafeService]
+}
+
+action checkInGuest {
+  fn: import { checkInGuest } from "@src/server/operations",
+  entities: [CafeSettings, Booking, Visit, CafeService]
+}
+
+action checkOutGuest {
+  fn: import { checkOutGuest } from "@src/server/operations",
+  entities: [Visit, SnackOrder]
+}
+
+action addSnackCharge {
+  fn: import { addSnackCharge } from "@src/server/operations",
+  entities: [Visit, SnackItem, SnackOrder]
+}
+
+action markVisitPaid {
+  fn: import { markVisitPaid } from "@src/server/operations",
+  entities: [Visit]
+}
+
+action updateCafeSettings {
+  fn: import { updateCafeSettings } from "@src/server/operations",
+  entities: [CafeSettings]
+}
+
+action saveSnackItem {
+  fn: import { saveSnackItem } from "@src/server/operations",
+  entities: [SnackItem]
+}
+
+action saveCafeService {
+  fn: import { saveCafeService } from "@src/server/operations",
+  entities: [CafeService]
+}
+
+action updateBookingStatus {
+  fn: import { updateBookingStatus } from "@src/server/operations",
+  entities: [Booking]
+}

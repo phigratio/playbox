@@ -1,0 +1,492 @@
+import { HttpError } from "wasp/server";
+
+const DEFAULT_SETTINGS = {
+  id: "default",
+  brandName: "PLAYBOX",
+  heroEyebrow: "Your next match starts here",
+  heroTitleLine1: "Play hard.",
+  heroTitleLine2: "Stay awhile.",
+  heroBody: "Good games, good people, and snacks that arrive before the next round.",
+  heroImageUrl: "https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&w=1200&q=85",
+  tagline: "Good games, better company.",
+  address: "Playbox Gaming Cafe",
+  phone: "",
+  timeZone: "Asia/Dhaka",
+  currency: "BDT",
+  openingTime: "12:00",
+  closingTime: "23:00",
+  openDays: "0,1,2,3,4,5,6",
+  slotMinutes: 60,
+  capacity: 32,
+};
+
+const DEFAULT_SNACKS = [
+  { id: "default-cola", name: "Cola", category: "Drinks", price: 80, available: true },
+  { id: "default-fries", name: "Loaded fries", category: "Snacks", price: 150, available: true },
+  { id: "default-nachos", name: "Nachos", category: "Snacks", price: 180, available: true },
+];
+
+const DEFAULT_SERVICES = [
+  { id: "default-pool", name: "Pool table", category: "Pool", description: "A private table for your group.", billingUnit: "HOURLY", price: 350, durationMinutes: 60, capacity: 2, active: true },
+  { id: "default-ps5", name: "PS5 station", category: "Console", description: "Console time for your squad.", billingUnit: "HOURLY", price: 250, durationMinutes: 60, capacity: 4, active: true },
+  { id: "default-pc", name: "PC gaming", category: "PC", description: "High-performance PC seats.", billingUnit: "HOURLY", price: 180, durationMinutes: 60, capacity: 12, active: true },
+];
+
+const asNumber = (value: unknown) => Number(value ?? 0);
+const dayFromKey = (key: string) => new Date(`${key}T00:00:00.000Z`);
+const toClock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+const dateKeyInZone = (date: Date, timeZone: string) => {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  return `${parts.find((part) => part.type === "year")?.value}-${parts.find((part) => part.type === "month")?.value}-${parts.find((part) => part.type === "day")?.value}`;
+};
+const clockMinutesInZone = (date: Date, timeZone: string) => {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(date);
+  return Number(parts.find((part) => part.type === "hour")?.value) * 60 + Number(parts.find((part) => part.type === "minute")?.value);
+};
+function presentServices(savedServices: any[], activeOnly: boolean) {
+  const savedById = new Map(savedServices.map((service) => [service.id, service]));
+  const defaults = DEFAULT_SERVICES.map((service) => ({ ...service, ...(savedById.get(service.id) ?? {}) }));
+  const custom = savedServices.filter((service) => !DEFAULT_SERVICES.some((starter) => starter.id === service.id));
+  const services = [...defaults, ...custom].map((service) => ({ ...service, price: asNumber(service.price) }));
+  return activeOnly ? services.filter((service) => service.active) : services;
+}
+const hourKeyInZone = (date: Date, timeZone: string) => {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", hourCycle: "h23" }).formatToParts(date);
+  return `${parts.find((part) => part.type === "hour")?.value}:00`;
+};
+
+async function getSettings(context: any) {
+  const settings = await context.entities.CafeSettings.findUnique({ where: { id: "default" } });
+  return settings ?? DEFAULT_SETTINGS;
+}
+
+async function getService(context: any, serviceId: string, allowInactive = false) {
+  let service = await context.entities.CafeService.findUnique({ where: { id: serviceId } });
+  if (!service) {
+    const starter = DEFAULT_SERVICES.find((item) => item.id === serviceId);
+    if (starter) service = await context.entities.CafeService.upsert({ where: { id: starter.id }, create: starter, update: {} });
+  }
+  if (!service || (!allowInactive && !service.active)) throw new HttpError(404, "That cafe service is not available.");
+  return { ...service, price: asNumber(service.price) };
+}
+
+function requireAdmin(context: any) {
+  if (!context.user || context.user.role !== "ADMIN") {
+    throw new HttpError(403, "Admin access is required.");
+  }
+}
+
+function requireStaff(context: any) {
+  if (!context.user || !["ADMIN", "STAFF"].includes(context.user.role)) {
+    throw new HttpError(403, "Staff access is required.");
+  }
+}
+
+function validateDateAndParty(date: string, partySize: number) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(dayFromKey(date).getTime())) {
+    throw new HttpError(400, "Choose a valid booking date.");
+  }
+  if (!Number.isInteger(partySize) || partySize < 1) {
+    throw new HttpError(400, "Party size must be at least one.");
+  }
+}
+
+async function findSlot(context: any, date: string, startTime: string, partySize: number, serviceId: string, units: number) {
+  validateDateAndParty(date, partySize);
+  const settings = await getSettings(context);
+  if (partySize > Number(settings.capacity)) throw new HttpError(400, "This group is larger than the cafe's configured player limit.");
+  const service = await getService(context, serviceId);
+  if (!Number.isInteger(units) || units < 1 || units > service.capacity) throw new HttpError(400, "Choose a valid number of service units.");
+  const day = dayFromKey(date);
+  const dayKey = String(day.getUTCDay());
+  if (!String(settings.openDays).split(",").includes(dayKey)) {
+    throw new HttpError(400, "Playbox is closed on that day.");
+  }
+
+  const [openHour, openMinute] = String(settings.openingTime).split(":").map(Number);
+  const [closeHour, closeMinute] = String(settings.closingTime).split(":").map(Number);
+  const openAt = openHour * 60 + openMinute;
+  const closeAt = closeHour * 60 + closeMinute;
+  const requestedAt = startTime.split(":").map(Number);
+  const requestedMinutes = requestedAt[0] * 60 + requestedAt[1];
+  const step = Math.max(15, Number(settings.slotMinutes));
+  if (!/^\d{2}:\d{2}$/.test(startTime) || requestedMinutes < openAt || requestedMinutes + service.durationMinutes > closeAt || (requestedMinutes - openAt) % step !== 0) {
+    throw new HttpError(400, "That time is outside the available booking slots.");
+  }
+  if (date === dateKeyInZone(new Date(), settings.timeZone)) {
+    if (requestedMinutes <= clockMinutesInZone(new Date(), settings.timeZone)) {
+      throw new HttpError(400, "Choose a future time.");
+    }
+  }
+
+  const bookings = await context.entities.Booking.findMany({
+    where: { bookingDay: day, serviceId, status: { not: "CANCELLED" } },
+  });
+  const requestedEnd = requestedMinutes + service.durationMinutes;
+  for (let minute = requestedMinutes; minute < requestedEnd; minute += 15) {
+    const occupied = bookings.reduce((total: number, booking: any) => {
+      const bookingStart = Number(booking.startTime.slice(0, 2)) * 60 + Number(booking.startTime.slice(3, 5));
+      const bookingEnd = bookingStart + Number(booking.durationMinutes ?? service.durationMinutes);
+      return minute >= bookingStart && minute < bookingEnd ? total + Number(booking.units ?? 1) : total;
+    }, 0);
+    if (occupied + units > service.capacity) throw new HttpError(409, "That service is fully booked for part of this time. Choose another slot.");
+  }
+  return { settings, day, service };
+}
+
+async function createBookingRecord(args: any, context: any, source: "ONLINE" | "PHONE") {
+  const name = String(args.name ?? "").trim();
+  const phone = String(args.phone ?? "").trim();
+  const date = String(args.date ?? "");
+  const startTime = String(args.startTime ?? "");
+  const partySize = Number(args.partySize);
+  const serviceId = String(args.serviceId ?? "default-ps5");
+  const units = Number(args.units ?? 1);
+  if (name.length < 2 || phone.length < 6) {
+    throw new HttpError(400, "Enter a name and a valid phone number.");
+  }
+  const { day, service } = await findSlot(context, date, startTime, partySize, serviceId, units);
+  return context.entities.Booking.create({
+    data: {
+      serviceId: service.id,
+      serviceName: service.name,
+      serviceRate: service.price,
+      billingUnit: service.billingUnit,
+      durationMinutes: service.durationMinutes,
+      units,
+      name,
+      phone,
+      bookingDay: day,
+      startTime,
+      partySize,
+      source,
+      notes: args.notes ? String(args.notes).trim() : null,
+    },
+  });
+}
+
+export const getPublicCafeData = async (_args: unknown, context: any) => {
+  const [settings, savedSnacks, savedServices] = await Promise.all([
+    getSettings(context),
+    context.entities.SnackItem.findMany({ where: { available: true }, orderBy: { category: "asc" } }),
+    context.entities.CafeService.findMany({ orderBy: [{ category: "asc" }, { name: "asc" }] }),
+  ]);
+  return {
+    settings,
+    snacks: savedSnacks.length
+      ? savedSnacks.map((snack: any) => ({ ...snack, price: asNumber(snack.price) }))
+      : DEFAULT_SNACKS,
+    services: presentServices(savedServices, true),
+  };
+};
+
+export const getAvailableSlots = async (args: any, context: any) => {
+  const date = String(args?.date ?? "");
+  const partySize = Math.max(1, Number(args?.partySize ?? 1));
+  const serviceId = String(args?.serviceId ?? "default-ps5");
+  const units = Math.max(1, Number(args?.units ?? 1));
+  validateDateAndParty(date, partySize);
+  const settings = await getSettings(context);
+  if (partySize > Number(settings.capacity)) throw new HttpError(400, "This group is larger than the cafe's configured player limit.");
+  const service = await getService(context, serviceId);
+  const day = dayFromKey(date);
+  if (!String(settings.openDays).split(",").includes(String(day.getUTCDay()))) {
+    return { settings, service, slots: [] };
+  }
+
+  const [openHour, openMinute] = String(settings.openingTime).split(":").map(Number);
+  const [closeHour, closeMinute] = String(settings.closingTime).split(":").map(Number);
+  const openAt = openHour * 60 + openMinute;
+  const closeAt = closeHour * 60 + closeMinute;
+  const step = Math.max(15, Number(settings.slotMinutes));
+  const bookings = await context.entities.Booking.findMany({
+    where: { bookingDay: day, serviceId, status: { not: "CANCELLED" } },
+  });
+
+  const now = new Date();
+  const todayKey = dateKeyInZone(now, settings.timeZone);
+  const nowMinutes = clockMinutesInZone(now, settings.timeZone);
+  const slots: Array<{ startTime: string; spotsLeft: number }> = [];
+  for (let minute = openAt; minute + service.durationMinutes <= closeAt; minute += step) {
+    if (date === todayKey && minute <= nowMinutes) continue;
+    const startTime = toClock(minute);
+    let spotsLeft = service.capacity;
+    for (let bookedMinute = minute; bookedMinute < minute + service.durationMinutes; bookedMinute += 15) {
+      const occupied = bookings.reduce((total: number, booking: any) => {
+        const bookingStart = Number(booking.startTime.slice(0, 2)) * 60 + Number(booking.startTime.slice(3, 5));
+        const bookingEnd = bookingStart + Number(booking.durationMinutes ?? service.durationMinutes);
+        return bookedMinute >= bookingStart && bookedMinute < bookingEnd ? total + Number(booking.units ?? 1) : total;
+      }, 0);
+      spotsLeft = Math.min(spotsLeft, service.capacity - occupied);
+    }
+    if (spotsLeft >= units) slots.push({ startTime, spotsLeft });
+  }
+  return { settings, service, slots };
+};
+
+export const createBooking = async (args: any, context: any) => createBookingRecord(args, context, "ONLINE");
+
+export const getAdminOverview = async (_args: unknown, context: any) => {
+  requireStaff(context);
+  const isAdmin = context.user.role === "ADMIN";
+  const settings = await getSettings(context);
+  const todayKey = dateKeyInZone(new Date(), settings.timeZone);
+  const today = dayFromKey(todayKey);
+  const weekStart = new Date(today);
+  weekStart.setUTCDate(weekStart.getUTCDate() - 6);
+  const [bookings, visits, savedSnacks, savedServices] = await Promise.all([
+    context.entities.Booking.findMany({
+      where: { bookingDay: { gte: today }, status: { not: "CANCELLED" } },
+      orderBy: [{ bookingDay: "asc" }, { startTime: "asc" }],
+      take: 100,
+      include: { visit: true },
+    }),
+    context.entities.Visit.findMany({
+      where: { checkInAt: { gte: weekStart } },
+      orderBy: { checkInAt: "desc" },
+      include: { snackOrders: true },
+    }),
+    context.entities.SnackItem.findMany({ orderBy: { category: "asc" } }),
+    context.entities.CafeService.findMany({ orderBy: [{ category: "asc" }, { name: "asc" }] }),
+  ]);
+  const completed = visits.filter((visit: any) => visit.checkOutAt && visit.billTotal != null);
+  const totalRevenue = completed.reduce((sum: number, visit: any) => sum + asNumber(visit.billTotal), 0);
+  const dailyRevenue = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(weekStart);
+    day.setUTCDate(day.getUTCDate() + index);
+    const key = day.toISOString().slice(0, 10);
+    const revenue = completed
+      .filter((visit: any) => dateKeyInZone(visit.checkOutAt, settings.timeZone) === key)
+      .reduce((sum: number, visit: any) => sum + asNumber(visit.billTotal), 0);
+    return { date: key, revenue };
+  });
+  const activeVisits = visits.filter((visit: any) => !visit.checkOutAt);
+  const serviceTotals = new Map<string, { serviceName: string; visits: number; sales: number }>();
+  const serviceHours = new Map<string, { serviceName: string; hour: string; visits: number; sales: number }>();
+  for (const visit of visits) {
+    const serviceName = visit.serviceName || "Other";
+    const serviceSales = asNumber(visit.serviceSubtotal);
+    const total = serviceTotals.get(serviceName) ?? { serviceName, visits: 0, sales: 0 };
+    total.visits += 1;
+    total.sales += serviceSales;
+    serviceTotals.set(serviceName, total);
+    const hour = hourKeyInZone(visit.checkInAt, settings.timeZone);
+    const key = `${serviceName}:${hour}`;
+    const bucket = serviceHours.get(key) ?? { serviceName, hour, visits: 0, sales: 0 };
+    bucket.visits += 1;
+    bucket.sales += serviceSales;
+    serviceHours.set(key, bucket);
+  }
+  const snackCounts = new Map<string, { name: string; quantity: number; sales: number }>();
+  for (const visit of visits) {
+    for (const order of visit.snackOrders) {
+      const current = snackCounts.get(order.snackName) ?? { name: order.snackName, quantity: 0, sales: 0 };
+      current.quantity += order.quantity;
+      current.sales += order.quantity * asNumber(order.unitPrice);
+      snackCounts.set(order.snackName, current);
+    }
+  }
+  const bookingsToday = bookings.filter((booking: any) => booking.bookingDay.toISOString().slice(0, 10) === todayKey);
+  const visitsToday = visits.filter((visit: any) => dateKeyInZone(visit.checkInAt, settings.timeZone) === todayKey);
+  return {
+    settings,
+    bookings: bookings.slice(0, 50).map((booking: any) => ({ ...booking, visit: booking.visit ?? null })),
+    visits: visits.slice(0, 40).map((visit: any) => ({
+      ...visit,
+      serviceRate: asNumber(visit.serviceRate),
+      serviceSubtotal: visit.serviceSubtotal == null ? null : asNumber(visit.serviceSubtotal),
+      snackSubtotal: visit.snackSubtotal == null ? null : asNumber(visit.snackSubtotal),
+      billTotal: visit.billTotal == null ? null : asNumber(visit.billTotal),
+      snackOrders: visit.snackOrders.map((order: any) => ({ ...order, unitPrice: asNumber(order.unitPrice) })),
+    })),
+    snacks: savedSnacks.length
+      ? savedSnacks.map((snack: any) => ({ ...snack, price: asNumber(snack.price) }))
+      : DEFAULT_SNACKS,
+    services: presentServices(savedServices, false),
+    analytics: {
+      totalRevenue: isAdmin ? totalRevenue : null,
+      visitsThisWeek: isAdmin ? visits.length : null,
+      bookingsToday: bookingsToday.length,
+      visitsToday: visitsToday.length,
+      activeVisits: activeVisits.length,
+      averageSpend: isAdmin && completed.length ? totalRevenue / completed.length : null,
+      dailyRevenue: isAdmin ? dailyRevenue : [],
+      topSnacks: isAdmin ? [...snackCounts.values()].sort((a, b) => b.quantity - a.quantity).slice(0, 5) : [],
+      serviceSales: isAdmin ? [...serviceTotals.values()].sort((a, b) => b.sales - a.sales) : [],
+      serviceByHour: isAdmin ? [...serviceHours.values()].sort((a, b) => b.visits - a.visits || b.sales - a.sales) : [],
+    },
+  };
+};
+
+export const createPhoneBooking = async (args: any, context: any) => {
+  requireStaff(context);
+  return createBookingRecord(args, context, "PHONE");
+};
+
+export const checkInGuest = async (args: any, context: any) => {
+  requireStaff(context);
+  let booking: any = null;
+  if (args.bookingId) {
+    booking = await context.entities.Booking.findUnique({ where: { id: String(args.bookingId) }, include: { visit: true } });
+    if (!booking || booking.status === "CANCELLED") throw new HttpError(404, "Booking not found or cancelled.");
+       if (booking.visit) throw new HttpError(409, "This booking already has a check-in record.");
+  }
+  const service = booking ? null : await getService(context, String(args.serviceId ?? ""));
+  const name = String(booking?.name ?? args.name ?? "").trim();
+  const partySize = Number(booking?.partySize ?? args.partySize ?? 1);
+  const units = Number(booking?.units ?? args.units ?? 1);
+  if (name.length < 2 || !Number.isInteger(partySize) || partySize < 1) throw new HttpError(400, "Enter a guest name and a valid player count.");
+  if (!Number.isInteger(units) || units < 1 || units > Number(booking?.units ?? service?.capacity ?? 0)) throw new HttpError(400, "Choose a valid number of service units.");
+  if (!booking) {
+    const activeVisits = await context.entities.Visit.findMany({ where: { serviceId: service.id, checkOutAt: null } });
+    const occupiedUnits = activeVisits.reduce((total: number, visit: any) => total + Number(visit.units ?? 1), 0);
+    if (occupiedUnits + units > service.capacity) throw new HttpError(409, "That service is at capacity right now.");
+  }
+  const visit = await context.entities.Visit.create({
+    data: {
+      serviceId: booking?.serviceId ?? service.id,
+      serviceName: booking?.serviceName ?? service.name,
+      serviceRate: booking?.serviceRate ?? service.price,
+      billingUnit: booking?.billingUnit ?? service.billingUnit,
+      units,
+      bookingId: booking?.id ?? null,
+      name,
+      phone: booking?.phone ?? String(args.phone ?? "").trim(),
+      partySize,
+    },
+  });
+  if (booking) await context.entities.Booking.update({ where: { id: booking.id }, data: { status: "CHECKED_IN" } });
+  return visit;
+};
+
+export const checkOutGuest = async (args: any, context: any) => {
+  requireStaff(context);
+  const visit = await context.entities.Visit.findUnique({ where: { id: String(args.visitId) }, include: { snackOrders: true } });
+  if (!visit || visit.checkOutAt) throw new HttpError(404, "Active visit not found.");
+  const now = new Date();
+  const billedHours = Math.max(1, Math.ceil((now.getTime() - visit.checkInAt.getTime()) / 3_600_000));
+  const serviceSubtotal = visit.billingUnit === "HOURLY"
+    ? asNumber(visit.serviceRate) * billedHours * visit.units
+    : asNumber(visit.serviceRate) * visit.units;
+  const snackSubtotal = visit.snackOrders.reduce((sum: number, order: any) => sum + order.quantity * asNumber(order.unitPrice), 0);
+  const billTotal = Math.round((serviceSubtotal + snackSubtotal) * 100) / 100;
+  const updated = await context.entities.Visit.update({
+    where: { id: visit.id },
+    data: { checkOutAt: now, billedHours, serviceSubtotal, snackSubtotal, billTotal },
+  });
+  if (visit.bookingId) await context.entities.Booking.update({ where: { id: visit.bookingId }, data: { status: "COMPLETED" } });
+  return { ...updated, billedHours, serviceSubtotal, snackSubtotal, billTotal };
+};
+
+export const addSnackCharge = async (args: any, context: any) => {
+  requireStaff(context);
+  const visitId = String(args.visitId ?? "");
+  const itemId = String(args.snackItemId ?? "");
+  const quantity = Number(args.quantity ?? 1);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 50) throw new HttpError(400, "Quantity must be between 1 and 50.");
+  const visit = await context.entities.Visit.findUnique({ where: { id: visitId } });
+  if (!visit || visit.checkOutAt) throw new HttpError(404, "Active visit not found.");
+  let item = await context.entities.SnackItem.findUnique({ where: { id: itemId } });
+  if (!item) {
+    const defaults = DEFAULT_SNACKS.find((snack) => snack.id === itemId);
+    if (defaults) item = await context.entities.SnackItem.create({ data: defaults });
+  }
+  if (!item || !item.available) throw new HttpError(404, "Menu item is unavailable.");
+  return context.entities.SnackOrder.create({
+    data: { visitId, snackItemId: item.id, snackName: item.name, quantity, unitPrice: item.price },
+  });
+};
+
+export const markVisitPaid = async (args: any, context: any) => {
+  requireStaff(context);
+  const visit = await context.entities.Visit.findUnique({ where: { id: String(args.visitId) } });
+  if (!visit || !visit.checkOutAt || visit.billTotal == null) throw new HttpError(400, "Check out this guest before recording payment.");
+  return context.entities.Visit.update({ where: { id: visit.id }, data: { payment: "PAID", paidAt: new Date() } });
+};
+
+export const updateCafeSettings = async (args: any, context: any) => {
+  requireAdmin(context);
+  const openingTime = String(args.openingTime ?? "");
+  const closingTime = String(args.closingTime ?? "");
+  const slotMinutes = Number(args.slotMinutes);
+  const capacity = Number(args.capacity);
+  const openDays = String(args.openDays ?? "");
+  const content = {
+    brandName: String(args.brandName ?? "PLAYBOX").trim().slice(0, 40) || "PLAYBOX",
+    heroEyebrow: String(args.heroEyebrow ?? "").trim().slice(0, 70),
+    heroTitleLine1: String(args.heroTitleLine1 ?? "").trim().slice(0, 50),
+    heroTitleLine2: String(args.heroTitleLine2 ?? "").trim().slice(0, 50),
+    heroBody: String(args.heroBody ?? "").trim().slice(0, 240),
+    heroImageUrl: String(args.heroImageUrl ?? "").trim().slice(0, 500),
+    tagline: String(args.tagline ?? "").trim().slice(0, 100),
+    address: String(args.address ?? "").trim().slice(0, 120),
+    timeZone: String(args.timeZone ?? "Asia/Dhaka").trim().slice(0, 64),
+  };
+  if (!/^\d{2}:\d{2}$/.test(openingTime) || !/^\d{2}:\d{2}$/.test(closingTime) || openingTime >= closingTime) throw new HttpError(400, "Opening and closing times are invalid.");
+  if (![30, 60, 90, 120].includes(slotMinutes) || !Number.isInteger(capacity) || capacity < 1 || capacity > 500 || !/^[0-6](,[0-6])*$/.test(openDays)) {
+    throw new HttpError(400, "Check slot length, player capacity, and open days.");
+  }
+  if (!content.heroTitleLine1 || !content.heroTitleLine2 || !content.heroBody || !content.heroImageUrl || !/^https:\/\//.test(content.heroImageUrl)) {
+    throw new HttpError(400, "Add both headline lines, supporting copy, and a valid HTTPS image URL.");
+  }
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: content.timeZone }).format(new Date());
+  } catch {
+    throw new HttpError(400, "Enter a valid IANA timezone, such as Asia/Dhaka.");
+  }
+  return context.entities.CafeSettings.upsert({
+    where: { id: "default" },
+    create: { id: "default", ...content, openingTime, closingTime, slotMinutes, capacity, openDays, phone: String(args.phone ?? ""), currency: String(args.currency ?? "BDT").slice(0, 4) },
+    update: { ...content, openingTime, closingTime, slotMinutes, capacity, openDays, phone: String(args.phone ?? ""), currency: String(args.currency ?? "BDT").slice(0, 4) },
+  });
+};
+
+export const saveSnackItem = async (args: any, context: any) => {
+  requireAdmin(context);
+  const name = String(args.name ?? "").trim();
+  const price = Number(args.price);
+  if (name.length < 2 || name.length > 60 || !Number.isFinite(price) || price < 0 || price > 100000) throw new HttpError(400, "Enter a menu name and a valid price.");
+  const data = { name, category: String(args.category ?? "Snacks").trim().slice(0, 30) || "Snacks", price, available: Boolean(args.available ?? true) };
+  const id = args.id ? String(args.id) : "";
+  return id
+    ? context.entities.SnackItem.upsert({ where: { id }, create: { id, ...data }, update: data })
+    : context.entities.SnackItem.create({ data });
+};
+
+export const saveCafeService = async (args: any, context: any) => {
+  requireAdmin(context);
+  const name = String(args.name ?? "").trim();
+  const price = Number(args.price);
+  const durationMinutes = Number(args.durationMinutes);
+  const capacity = Number(args.capacity);
+  const billingUnit = String(args.billingUnit ?? "HOURLY");
+  if (name.length < 2 || name.length > 60 || !Number.isFinite(price) || price < 0 || price > 100000) throw new HttpError(400, "Enter a service name and valid price.");
+  if (!Number.isInteger(durationMinutes) || durationMinutes < 15 || durationMinutes > 480 || durationMinutes % 15 !== 0 || !Number.isInteger(capacity) || capacity < 1 || capacity > 500) {
+    throw new HttpError(400, "Duration must be 15-minute increments and capacity must be at least one.");
+  }
+  if (!["HOURLY", "FIXED_SESSION"].includes(billingUnit)) throw new HttpError(400, "Choose hourly or fixed-session pricing.");
+  const data = {
+    name,
+    category: String(args.category ?? "Games").trim().slice(0, 40) || "Games",
+    description: String(args.description ?? "").trim().slice(0, 200),
+    billingUnit,
+    price,
+    durationMinutes,
+    capacity,
+    active: Boolean(args.active ?? true),
+  };
+  const id = args.id ? String(args.id) : "";
+  return id
+    ? context.entities.CafeService.upsert({ where: { id }, create: { id, ...data }, update: data })
+    : context.entities.CafeService.create({ data });
+};
+
+export const updateBookingStatus = async (args: any, context: any) => {
+  requireStaff(context);
+  const id = String(args.bookingId ?? "");
+  const status = String(args.status ?? "");
+  if (!["CONFIRMED", "CANCELLED"].includes(status)) throw new HttpError(400, "Choose a valid booking status.");
+  const booking = await context.entities.Booking.findUnique({ where: { id }, include: { visit: true } });
+  if (!booking || booking.visit) throw new HttpError(404, "This booking can no longer be changed.");
+  return context.entities.Booking.update({ where: { id }, data: { status } });
+};

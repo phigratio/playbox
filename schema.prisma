@@ -1,0 +1,156 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+}
+
+enum BookingSource {
+  ONLINE
+  PHONE
+  WALK_IN
+}
+
+enum VisitPaymentStatus {
+  UNPAID
+  PAID
+}
+
+enum ServiceBillingUnit {
+  HOURLY
+  FIXED_SESSION
+}
+
+enum UserRole {
+  ADMIN
+  STAFF
+  CUSTOMER
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String?  @unique
+  role      UserRole @default(CUSTOMER)
+  createdAt DateTime @default(now())
+}
+
+model CafeSettings {
+  id             String   @id @default("default")
+  brandName      String   @default("PLAYBOX")
+  heroEyebrow    String   @default("Your next match starts here")
+  heroTitleLine1 String   @default("Play hard.")
+  heroTitleLine2 String   @default("Stay awhile.")
+  heroBody       String   @default("Good games, good people, and snacks that arrive before the next round.")
+  heroImageUrl   String   @default("https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&w=1200&q=85")
+  tagline        String   @default("Good games, better company.")
+  address        String   @default("Playbox Gaming Cafe")
+  phone          String   @default("")
+  timeZone       String   @default("Asia/Dhaka")
+  currency       String   @default("BDT")
+  openingTime    String   @default("12:00")
+  closingTime    String   @default("23:00")
+  openDays       String   @default("0,1,2,3,4,5,6")
+  slotMinutes    Int      @default(60)
+  capacity       Int      @default(32)
+  updatedAt      DateTime @updatedAt
+}
+
+model Booking {
+  id         String        @id @default(uuid())
+  serviceId  String
+  serviceName String
+  serviceRate Decimal       @db.Decimal(10, 2)
+  billingUnit ServiceBillingUnit
+  durationMinutes Int
+  units      Int           @default(1)
+  name       String
+  phone      String
+  bookingDay DateTime      @db.Date
+  startTime  String
+  partySize  Int
+  source     BookingSource @default(ONLINE)
+  status     BookingStatus @default(CONFIRMED)
+  notes      String?
+  createdAt  DateTime      @default(now())
+  visit      Visit?
+  service    CafeService   @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@index([bookingDay, status])
+  @@index([phone])
+}
+
+model Visit {
+  id           String             @id @default(uuid())
+  serviceId    String
+  serviceName  String
+  serviceRate  Decimal            @db.Decimal(10, 2)
+  billingUnit  ServiceBillingUnit
+  units        Int                @default(1)
+  bookingId    String?            @unique
+  name         String
+  phone        String
+  partySize    Int
+  checkInAt    DateTime           @default(now())
+  checkOutAt   DateTime?
+  billedHours  Int?
+  serviceSubtotal Decimal?         @db.Decimal(10, 2)
+  snackSubtotal   Decimal?         @db.Decimal(10, 2)
+  billTotal    Decimal?           @db.Decimal(10, 2)
+  payment      VisitPaymentStatus @default(UNPAID)
+  paidAt       DateTime?
+  createdAt    DateTime           @default(now())
+  booking      Booking?           @relation(fields: [bookingId], references: [id])
+  service      CafeService        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  snackOrders  SnackOrder[]
+
+  @@index([checkInAt])
+  @@index([payment, checkOutAt])
+}
+
+model CafeService {
+  id              String             @id @default(uuid())
+  name            String
+  category        String             @default("Games")
+  description     String             @default("")
+  billingUnit     ServiceBillingUnit @default(HOURLY)
+  price           Decimal            @db.Decimal(10, 2)
+  durationMinutes Int                @default(60)
+  capacity        Int                @default(1)
+  active          Boolean            @default(true)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  bookings        Booking[]
+  visits          Visit[]
+}
+
+model SnackItem {
+  id        String       @id @default(uuid())
+  name      String
+  category  String       @default("Snacks")
+  price     Decimal      @db.Decimal(10, 2)
+  available Boolean      @default(true)
+  orders    SnackOrder[]
+}
+
+model SnackOrder {
+  id          String    @id @default(uuid())
+  visitId     String
+  snackItemId String
+  snackName   String
+  quantity    Int
+  unitPrice   Decimal   @db.Decimal(10, 2)
+  createdAt   DateTime  @default(now())
+  visit       Visit     @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  snackItem   SnackItem @relation(fields: [snackItemId], references: [id])
+
+  @@index([visitId])
+}

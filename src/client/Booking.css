@@ -1,0 +1,1 @@
+.booking-service-fields{grid-template-columns:1fr;margin-bottom:12px}.units-field{grid-template-columns:minmax(0,.62fr) 1fr;align-items:end;margin-top:12px}.units-field p{margin:0 0 2px;color:var(--muted);font-size:10px;line-height:1.45}@media(max-width:650px){.units-field{grid-template-columns:1fr}.units-field p{margin-top:-3px}}
