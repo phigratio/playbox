@@ -36,6 +36,8 @@ const DEFAULT_SERVICES = [
 ];
 
 const MAX_BOOKING_DAYS_AHEAD = 90;
+// Anti-spam (S-04, T-09): one phone number may hold this many upcoming online bookings at a time.
+export const MAX_UPCOMING_ONLINE_PER_PHONE = 3;
 const LIMITS = { name: 80, phone: 32, notes: 500 };
 const PHONE_PATTERN = /^\+?[\d\s\-().]+$/;
 
@@ -46,6 +48,8 @@ const parseClock = (value: string) => {
   const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
   return match ? Number(match[1]) * 60 + Number(match[2]) : null;
 };
+// Last 10 digits, so local ("01712345678") and international ("+880 1712-345678") forms match.
+export const phoneKey = (phone: string) => phone.replace(/\D/g, "").slice(-10);
 const isValidPhone = (phone: string) => phone.length <= LIMITS.phone && PHONE_PATTERN.test(phone) && phone.replace(/\D/g, "").length >= 6;
 const isSupportedCurrency = (code: string) => {
   if (!/^[A-Z]{3}$/.test(code)) return false;
@@ -165,6 +169,28 @@ async function findSlot(context: any, date: string, startTime: string, partySize
   return { settings, day, service };
 }
 
+// Optional Cloudflare Turnstile check for public bookings (S-04). Off unless TURNSTILE_SECRET_KEY is set;
+// the client shows the widget when REACT_APP_TURNSTILE_SITE_KEY is set.
+async function verifyTurnstile(token: unknown) {
+  const secret = process.env.TURNSTILE_SECRET_KEY;
+  if (!secret) return;
+  if (typeof token !== "string" || !token || token.length > 2048) throw new HttpError(400, "Please complete the human check and try again.");
+  let outcome: any = null;
+  try {
+    const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ secret, response: token }),
+      signal: AbortSignal.timeout(5000),
+    });
+    outcome = await response.json();
+  } catch (error) {
+    console.error("[turnstile] verification request failed", error);
+    throw new HttpError(503, "We couldn't verify the human check. Try again in a moment or call the cafe.");
+  }
+  if (!outcome?.success) throw new HttpError(400, "The human check failed. Please try again.");
+}
+
 async function createBookingRecord(args: any, context: any, source: "ONLINE" | "PHONE") {
   const name = String(args.name ?? "").trim();
   const phone = String(args.phone ?? "").trim();
@@ -178,9 +204,21 @@ async function createBookingRecord(args: any, context: any, source: "ONLINE" | "
     throw new HttpError(400, "Enter a name and a valid phone number.");
   }
   if (notes.length > LIMITS.notes) throw new HttpError(400, `Notes must be ${LIMITS.notes} characters or fewer.`);
+  if (source === "ONLINE") await verifyTurnstile(args.turnstileToken);
+  const key = phoneKey(phone);
   // The capacity check and the insert must run under one lock, or concurrent requests can overbook.
-  return withExclusiveLock(context, bookingLockKey(serviceId, date), async (entities) => {
-    const { day, service } = await findSlot({ ...context, entities }, date, startTime, partySize, serviceId, units);
+  // Online bookings also lock the phone number so the per-phone cap can't be raced.
+  const locks = source === "ONLINE" ? [bookingLockKey(serviceId, date), `playbox:phone:${key}`] : bookingLockKey(serviceId, date);
+  return withExclusiveLock(context, locks, async (entities) => {
+    const { day, service, settings } = await findSlot({ ...context, entities }, date, startTime, partySize, serviceId, units);
+    if (source === "ONLINE") {
+      const upcoming = await entities.Booking.count({
+        where: { phoneKey: key, source: "ONLINE", status: "CONFIRMED", bookingDay: { gte: dayFromKey(dateKeyInZone(new Date(), settings.timeZone)) } },
+      });
+      if (upcoming >= MAX_UPCOMING_ONLINE_PER_PHONE) {
+        throw new HttpError(429, `This phone number already has ${MAX_UPCOMING_ONLINE_PER_PHONE} upcoming online bookings. Call the cafe to book more.`);
+      }
+    }
     const booking = await entities.Booking.create({
       data: {
         serviceId: service.id,
@@ -191,6 +229,7 @@ async function createBookingRecord(args: any, context: any, source: "ONLINE" | "
         units,
         name,
         phone,
+        phoneKey: key,
         bookingDay: day,
         startTime,
         partySize,
@@ -621,4 +660,20 @@ export const updateBookingStatus = async (args: any, context: any) => {
     await audit(context, { action: status === "CANCELLED" ? "booking.cancel" : "booking.confirm", entity: "Booking", entityId: id, summary: `${status === "CANCELLED" ? "Cancelled" : "Confirmed"} booking: ${booking.name}, ${booking.serviceName}, ${dayLabel(booking.bookingDay)} ${booking.startTime}` });
   }
   return updated;
+};
+
+// Spam clean-up (S-04, T-09): cancel every upcoming, not-yet-arrived booking made with one phone number.
+export const cancelBookingsByPhone = async (args: any, context: any) => {
+  requireStaff(context);
+  const phone = String(args?.phone ?? "").trim();
+  if (!isValidPhone(phone)) throw new HttpError(400, "Enter the phone number used for the bookings.");
+  const key = phoneKey(phone);
+  const settings = await getSettings(context);
+  const today = dayFromKey(dateKeyInZone(new Date(), settings.timeZone));
+  const where = { phoneKey: key, status: "CONFIRMED", bookingDay: { gte: today }, visit: { is: null } };
+  const bookings = await context.entities.Booking.findMany({ where, select: { id: true } });
+  if (!bookings.length) return { cancelled: 0 };
+  const result = await context.entities.Booking.updateMany({ where: { id: { in: bookings.map((booking: any) => booking.id) } }, data: { status: "CANCELLED" } });
+  await audit(context, { action: "booking.cancel.bulk", entity: "Booking", entityId: null, summary: `Cancelled ${result.count} upcoming booking${result.count === 1 ? "" : "s"} for phone …${key.slice(-4)}`, details: { phoneKey: key, bookingIds: bookings.map((booking: any) => booking.id) } });
+  return { cancelled: result.count };
 };

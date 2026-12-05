@@ -34,6 +34,8 @@
 | Q18 | **Unpaid bills older than 7 days vanish from the console** | DEFECT | ok | **High (revenue)** | **Fixed** (T-05) |
 | Q19 | Customer blocked from staff console (control) | ok | ok | | |
 | Q20 | Staff blocked from admin settings (control) | ok | ok | | |
+| Q24 | One phone number could hold unlimited upcoming online bookings | DEFECT | ok | Medium | **Fixed** (T-09) |
+| Q25 | No way for staff to cancel all of a spammer's bookings at once | DEFECT | ok | Low | **Fixed** (T-09) |
 | Q21 | Re-confirming a cancelled booking skips the capacity check, so a full slot is overbooked | DEFECT | ok | Medium | **Fixed** (T-04) |
 | Q22 | **Checking out a guest who came from a booking fails with a 500** (`Booking` missing from `checkOutGuest` entities in `main.wasp`) | DEFECT | ok | **High** | **Fixed** (T-04) |
 
@@ -64,6 +66,7 @@
 | U21 | On phones, each console tab was as wide as the screen, so only one tab showed (staff couldn't find "Floor & bills") | Medium | **Fixed** (T-01) |
 | U22 | Overview "Bookings today" card says "N still to check in" but N counts every upcoming booking, not today's | Low | Open (T-12) |
 | U24 | `qa-probes.mjs` gave every operation every entity, so a missing `entities:` declaration in `main.wasp` (Q22) was invisible. It now scopes entities per operation from `main.wasp` | Medium | **Fixed** (T-04) |
+| U25 | Bookings table: the service name and "1 units · 60 min" run together ("PC gaming1 units") because the `<small>` isn't block-level in that cell | Low | Open (T-12) |
 | U23 | No favicon (404 on every page), and `wasp start` failed because there was no `public/` directory | Low | **Fixed** (T-01) |
 
 ## Live checks (2026-12-06)

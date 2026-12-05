@@ -89,8 +89,12 @@ model Booking {
   visit      Visit?
   service    CafeService   @relation(fields: [serviceId], references: [id], onDelete: Restrict)
 
+  // Last 10 digits of the phone number, so "+880 1712-345678" and "01712345678" match (T-09).
+  phoneKey   String?
+
   @@index([bookingDay, status])
   @@index([phone])
+  @@index([phoneKey, bookingDay])
 }
 
 model Visit {

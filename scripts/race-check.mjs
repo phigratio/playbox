@@ -29,7 +29,7 @@ for (let attempt = 0; attempt < 20 && !slot; attempt++) {
 if (!slot) throw new Error("no free slot found");
 
 const results = await Promise.all(Array.from({ length: N }, (_, i) => call("create-booking", {
-  name: `Race ${i}`, phone: `+88017000${String(i).padStart(5, "0")}`, date, startTime: slot.startTime, partySize: 1, serviceId, units: 1,
+  name: `Race ${i}`, phone: `+8801${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`, date, startTime: slot.startTime, partySize: 1, serviceId, units: 1,
 })));
 const ok = results.filter((r) => r.status === 200).length;
 const conflicts = results.filter((r) => r.status === 409).length;

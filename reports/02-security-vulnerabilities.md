@@ -12,7 +12,7 @@
 | S-01 | **High** | Production web and API reachable over plain HTTP on the public IP (ports 8098/8099), bypassing TLS and the proxy | Manual (redeploy); CI guard added |
 | S-02 | **High** | Demo Admin/Staff/Customer accounts live in production; passwords stored in plaintext on the VPS and shared in chat; no way to rotate them in the app | Partial: CI stops re-seeding; rotation possible in-app after T-03 deploys (owner steps below) |
 | S-03 | **High** | No brute-force protection on login, signup, or password reset | **Fixed in app** (T-06): per-IP limits and per-account lockout; nginx template still pending on the VPS |
-| S-04 | Medium | Unauthenticated online booking with no throttling or per-phone cap, so capacity can be filled by a script (booking denial of service) | Partial: per-IP app limit (T-06); per-phone cap is T-09 |
+| S-04 | Medium | Unauthenticated online booking with no throttling or per-phone cap, so capacity can be filled by a script (booking denial of service) | **Fixed** (T-06 per-IP limit, T-09 per-phone cap, bulk cancel, optional Turnstile) |
 | S-05 | Medium | Booking race condition (check-then-insert without a lock) allows overbooking | **Fixed** (T-04) |
 | S-06 | Medium | Vulnerable dependency tree from Wasp 0.20.2 (nodemailer, react-router, zod, express-side libraries, dev-only critical vitest/tinypool) | Open |
 | S-07 | Medium | No audit trail for staff/admin actions (cancellations, payments, price changes) | **Fixed** (T-07) |
@@ -70,6 +70,7 @@ Wasp 0.20 has no login throttling, and nothing sits in front of `/auth/email/log
 
 `createBooking` is public, so any script can reserve every unit of every service for 90 days. **Partial fix:** strict validation and the 90-day window (S-11), plus the nginx `playbox_public_write` zone (20 req/min per IP) on `/operations/create-booking` in the template.
 **Still needed (T-09):** a maximum number of upcoming ONLINE bookings per phone number, optional phone OTP or CAPTCHA (Turnstile/hCaptcha), and a staff view to bulk-cancel spam.
+**Status: Fixed on `Ares` (T-09).** At most 3 upcoming online bookings per phone number. Numbers are matched on their last 10 digits, so local and +880 forms count together; staff phone bookings are exempt. Enforced under a per-phone advisory lock, so concurrent requests can't exceed it. Staff can **cancel every upcoming booking for a number** from the Bookings tab, and it's audited. **Optional Cloudflare Turnstile:** set `TURNSTILE_SECRET_KEY` on the server and `REACT_APP_TURNSTILE_SITE_KEY` at client build time. The report-only CSP already allows `challenges.cloudflare.com`. Verified with Cloudflare's test keys (the always-pass key books; the always-fail key and a missing token are rejected). Phone OTP isn't implemented.
 
 ### S-05: Overbooking race condition (Medium)
 

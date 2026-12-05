@@ -162,6 +162,11 @@ action saveCafeService {
   entities: [CafeService, AuditLog]
 }
 
+action cancelBookingsByPhone {
+  fn: import { cancelBookingsByPhone } from "@src/server/operations",
+  entities: [CafeSettings, Booking, AuditLog]
+}
+
 action updateBookingStatus {
   fn: import { updateBookingStatus } from "@src/server/operations",
   entities: [Booking, AuditLog]

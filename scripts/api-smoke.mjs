@@ -56,6 +56,7 @@ const context = {
     },
     Booking: {
       findMany: async ({ where }) => bookings.filter((booking) => (!where.startTime || booking.startTime === where.startTime) && (!where.serviceId || booking.serviceId === where.serviceId) && booking.status !== "CANCELLED"),
+      count: async ({ where }) => bookings.filter((booking) => booking.phoneKey === where.phoneKey && booking.source === where.source && booking.status !== "CANCELLED").length,
       create: async ({ data }) => {
         const booking = { id: `booking-${bookings.length + 1}`, status: "CONFIRMED", ...data };
         bookings.push(booking);

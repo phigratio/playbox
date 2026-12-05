@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import "./Booking.css";
 import { useAction, useQuery } from "wasp/client/operations";
 import { createBooking, getAvailableSlots, getPublicCafeData } from "wasp/client/operations";
 import { ArrowLeft, ArrowUpRight, Check, Clock3 } from "lucide-react";
+import { Turnstile, turnstileSiteKey } from "./Turnstile";
 
 const todayKey = (timeZone = "Asia/Dhaka") => {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
@@ -22,6 +23,9 @@ export default function BookingPage() {
   const [phone, setPhone] = useState("");
   const [notice, setNotice] = useState("");
   const [reference, setReference] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
+  const onTurnstileToken = useCallback((token: string) => setTurnstileToken(token), []);
   const cafe = useQuery(getPublicCafeData);
   const services = cafe.data?.services ?? [];
   const selectedService = services.find((service: any) => service.id === serviceId) ?? services[0];
@@ -38,7 +42,7 @@ export default function BookingPage() {
     setNotice("");
     setReference("");
     try {
-      const result = await book({ name, phone, date, startTime: selectedTime, partySize, serviceId, units });
+      const result = await book({ name, phone, date, startTime: selectedTime, partySize, serviceId, units, ...(turnstileSiteKey ? { turnstileToken } : {}) });
       setReference(result.id.slice(0, 8).toUpperCase());
       setNotice("You're on the list. We'll see you on the floor.");
       setSelectedTime("");
@@ -46,6 +50,9 @@ export default function BookingPage() {
       setPhone("");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "That slot could not be booked. Choose another time.");
+    } finally {
+      // A Turnstile token is single-use: get a fresh one for the next attempt.
+      if (turnstileSiteKey) setTurnstileReset((count) => count + 1);
     }
   };
 
@@ -74,8 +81,9 @@ export default function BookingPage() {
             <label>Your name<input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" minLength={2} maxLength={80} required placeholder="Name for the booking" /></label>
             <label>Phone number<input value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" type="tel" minLength={6} maxLength={32} required placeholder="Best number to reach you" /></label>
           </div>
+          <Turnstile onToken={onTurnstileToken} resetKey={turnstileReset} />
           {notice && <p className={`booking-notice ${reference ? "success" : "error"}`} role="status">{reference && <Check size={17} />} {notice}{reference && <strong> Ref {reference}</strong>}</p>}
-          <button className="button button-primary submit-booking" type="submit" disabled={!selectedTime || !availability.data?.slots?.some((slot: any) => slot.startTime === selectedTime)}>{reference ? "Book another slot" : "Confirm booking"}<ArrowUpRight size={17} /></button>
+          <button className="button button-primary submit-booking" type="submit" disabled={!selectedTime || !availability.data?.slots?.some((slot: any) => slot.startTime === selectedTime) || (!!turnstileSiteKey && !turnstileToken)}>{reference ? "Book another slot" : "Confirm booking"}<ArrowUpRight size={17} /></button>
           <p className="booking-footnote">Booking is free. Pay for your session and snacks at the cafe.</p>
         </form>
       </div>

@@ -31,3 +31,6 @@
 .activity-user,.activity-auth{border-left-color:var(--coral)}
 .activity-more{margin-top:14px}
 @media(max-width:650px){.activity-row{grid-template-columns:1fr;gap:4px}}
+
+/* Spam clean-up form (T-09) */
+.spam-form{margin-top:24px}

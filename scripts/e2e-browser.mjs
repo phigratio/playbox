@@ -55,7 +55,7 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     await page.waitForSelector(".slot-button", { timeout: 10000 });
     await page.locator(".slot-button").nth(1).click();
     await page.fill('input[autocomplete="name"]', "E2E Walker");
-    await page.fill('input[autocomplete="tel"]', "+8801711111111");
+    await page.fill('input[autocomplete="tel"]', `+8801${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`); // fresh number: 3 upcoming online bookings per phone
     await page.click(".submit-booking");
     await page.waitForSelector(".booking-notice.success", { timeout: 10000 });
     await shot(page, "booked");
@@ -80,7 +80,7 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
   await check("overview renders metrics", async () => { await page.waitForSelector(".metric-strip"); await shot(page, "overview"); });
   await check("bookings: phone booking for tomorrow", async () => {
     await openTab(page, "Bookings");
-    const form = page.locator("form.stack-form");
+    const form = page.locator("form.stack-form").first();
     await form.locator("label:has-text('Guest name') input").fill("E2E Phone");
     await form.locator("label:has-text('Phone') input[type=tel]").fill("01722222222");
     const tomorrow = new Date(Date.now() + 6 * 3600e3 + 86400e3).toISOString().slice(0, 10);
@@ -94,7 +94,7 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     if (n.error) throw new Error(n.text);
   });
   await check("bookings: invalid phone shows error-styled notice", async () => {
-    const form = page.locator("form.stack-form");
+    const form = page.locator("form.stack-form").first();
     await form.locator("label:has-text('Guest name') input").fill("E2E Bad");
     await form.locator("label:has-text('Phone') input[type=tel]").fill("abcdefg");
     const sel = form.locator("label:has-text('Available time') select");

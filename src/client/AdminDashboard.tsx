@@ -3,6 +3,7 @@ import { logout, useAuth } from "wasp/client/auth";
 import { useAction, useQuery } from "wasp/client/operations";
 import {
   addSnackCharge,
+  cancelBookingsByPhone,
   checkInGuest,
   checkOutGuest,
   createPhoneBooking,
@@ -104,6 +105,8 @@ export default function AdminDashboard() {
   const setBookingStatus = useAction(updateBookingStatus);
   const saveSettings = useAction(updateCafeSettings);
   const changeRole = useAction(setUserRole);
+  const cancelByPhone = useAction(cancelBookingsByPhone);
+  const [spamPhone, setSpamPhone] = useState("");
   const setDisabled = useAction(setUserDisabled);
   const resetPassword = useAction(resetUserPassword);
   const addMember = useAction(createTeamMember);
@@ -245,6 +248,11 @@ export default function AdminDashboard() {
               <div className="form-two"><label>Players<input type="number" min="1" max={settings?.capacity ?? 32} required value={phoneBooking.partySize} onChange={(event) => setPhoneBooking({ ...phoneBooking, partySize: Number(event.target.value) })} /></label><label>Service units<select value={phoneBooking.units} onChange={(event) => setPhoneBooking({ ...phoneBooking, units: Number(event.target.value), startTime: "" })}>{Array.from({ length: Math.max(1, Math.min(20, Number(phoneService?.capacity ?? 1))) }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}</select></label></div>
               <label>Notes<input maxLength={500} value={phoneBooking.notes} onChange={(event) => setPhoneBooking({ ...phoneBooking, notes: event.target.value })} placeholder="Optional" /></label>
               <button className="button button-primary" type="submit"><Plus size={16} /> Add phone booking</button>
+            </form>
+            <form className="stack-form spam-form" onSubmit={(event) => { event.preventDefault(); if (!window.confirm(`Cancel every upcoming booking made with ${spamPhone}? Guests who already arrived are not affected.`)) return; void (async () => { setNotice(null); try { const result = await cancelByPhone({ phone: spamPhone }); setNotice({ text: result.cancelled ? `Cancelled ${result.cancelled} upcoming booking${result.cancelled === 1 ? "" : "s"}.` : "No upcoming bookings found for that number.", tone: "success" }); if (result.cancelled) setSpamPhone(""); await refetch(); } catch (caught) { setNotice({ text: caught instanceof Error ? caught.message : "Could not cancel those bookings.", tone: "error" }); } })(); }}>
+              <div className="setup-section-title"><p className="eyebrow">Spam clean-up</p><span>Cancel all upcoming bookings for one number</span></div>
+              <label>Phone number<input type="tel" required minLength={6} maxLength={32} value={spamPhone} onChange={(event) => setSpamPhone(event.target.value)} placeholder="e.g. 01712 345678" /></label>
+              <button className="button button-dark" type="submit">Cancel their upcoming bookings</button>
             </form>
           </section>
         </div>}

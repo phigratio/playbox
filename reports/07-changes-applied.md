@@ -102,3 +102,10 @@
 ## T-08 (partial): Dependabot (2026-12-06)
 - **`.github/dependabot.yml`:** weekly grouped updates for GitHub Actions, and root npm dependencies except the ones pinned by Wasp (react, react-dom, react-router(-dom), vite, typescript, prisma), which move with the Wasp upgrade. It only runs once the file reaches the default branch.
 - The Wasp upgrade itself is deferred. The plan is in `05-improvements.md` §2.6.
+
+## T-09: booking anti-spam (2026-12-06)
+- **Schema:** `Booking.phoneKey` (last 10 digits) with a `(phoneKey, bookingDay)` index. `migrations/20261207000000_add_booking_phone_key` backfills existing rows with the same rule.
+- **Per-phone cap:** `createBooking` (ONLINE) refuses a 4th upcoming confirmed online booking for the same number with a 429 and "Call the cafe to book more". Staff phone bookings aren't capped. The count runs under an extra `playbox:phone:<key>` advisory lock. `withExclusiveLock` now accepts several keys and takes them in sorted order, so two callers can't deadlock.
+- **`cancelBookingsByPhone`** (staff): cancels all upcoming, not-yet-checked-in confirmed bookings for a number in any format, audited as `booking.cancel.bulk`. UI: a "Spam clean-up" form under the phone-booking form, with a confirmation.
+- **Optional Turnstile:** `src/client/Turnstile.tsx` (explicit render, single-use token reset after each submit; the submit button waits for a token) and `verifyTurnstile()` on the server (5 s timeout; 503 if Cloudflare can't be reached). Off unless both env vars are set. Both are documented in `.env.*.example`. `deploy/security-headers.conf` (report-only CSP) allows `challenges.cloudflare.com` for script and frame.
+- **Tests:** probes Q24 and Q25; `scripts/spam-check.mjs` (new): cap with mixed phone formats, staff exemption, bulk cancel, anonymous refusal, 6 concurrent bookings giving exactly 3. Turnstile checked by hand with Cloudflare test keys (pass, fail, and missing token). race-check and e2e use random phone numbers so repeated runs don't hit the cap. All suites green (e2e 28/28).
