@@ -2,6 +2,7 @@
 // Creates throwaway @local.test accounts. Run: node scripts/team-check.mjs   env: API_URL (default http://localhost:3001)
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import "./test-client-ip.mjs";
 const env = Object.fromEntries(fs.readFileSync(new URL("../.env.server", import.meta.url), "utf8").split("\n").filter((l) => l.includes("=") && !l.startsWith("#")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
 const API = process.env.API_URL ?? "http://localhost:3001";
 async function login(role) {

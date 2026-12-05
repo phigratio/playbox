@@ -159,3 +159,11 @@ model SnackOrder {
 
   @@index([visitId])
 }
+
+// Failed sign-in attempts per email address, kept in the database so lockouts survive restarts (T-06).
+model LoginThrottle {
+  email         String    @id
+  failures      Int       @default(0)
+  lastFailureAt DateTime  @default(now())
+  lockedUntil   DateTime?
+}

@@ -11,8 +11,8 @@
 |---|---|---|---|
 | S-01 | **High** | Production web and API reachable over plain HTTP on the public IP (ports 8098/8099), bypassing TLS and the proxy | Manual (redeploy); CI guard added |
 | S-02 | **High** | Demo Admin/Staff/Customer accounts live in production; passwords stored in plaintext on the VPS and shared in chat; no way to rotate them in the app | Partial: CI stops re-seeding; rotation possible in-app after T-03 deploys (owner steps below) |
-| S-03 | **High** | No brute-force protection on login, signup, or password reset | Partial (nginx template); app-level Open |
-| S-04 | Medium | Unauthenticated online booking with no throttling or per-phone cap, so capacity can be filled by a script (booking denial of service) | Partial |
+| S-03 | **High** | No brute-force protection on login, signup, or password reset | **Fixed in app** (T-06): per-IP limits and per-account lockout; nginx template still pending on the VPS |
+| S-04 | Medium | Unauthenticated online booking with no throttling or per-phone cap, so capacity can be filled by a script (booking denial of service) | Partial: per-IP app limit (T-06); per-phone cap is T-09 |
 | S-05 | Medium | Booking race condition (check-then-insert without a lock) allows overbooking | **Fixed** (T-04) |
 | S-06 | Medium | Vulnerable dependency tree from Wasp 0.20.2 (nodemailer, react-router, zod, express-side libraries, dev-only critical vitest/tinypool) | Open |
 | S-07 | Medium | No audit trail for staff/admin actions (cancellations, payments, price changes) | Open |
@@ -64,6 +64,7 @@ Wasp 0.20 has no login throttling, and nothing sits in front of `/auth/email/log
 **Fixed in template:** `deploy/https-vhost.conf` now defines `limit_req_zone … zone=playbox_auth rate=10r/m` (burst 10) on `/auth/*`, with `/auth/me` exempt because it runs on every page load, and returns 429.
 **Manual step:** Certbot edits the installed vhost in place, so the workflow only copies the template on first install. On the VPS, copy the two `limit_req_zone` lines to the top of `/srv/infra/nginx/sites-available/playbox` and the `limit_req` lines into the `^~ /auth/` location of the **443** server block. Add the `location = /auth/me` block, then run `sudo nginx -t && sudo systemctl reload nginx`.
 **Still needed (app level, T-06):** A per-account lockout or exponential backoff in a Wasp `server.middlewareConfigFn`. Proxy throttling alone is bypassed while S-01 is open, and it can't detect distributed guessing against one account.
+**Status: app-level protection added on `Ares` (T-06).** `src/server/middleware.ts` (Wasp `middlewareConfigFn`) adds per-IP token buckets: login 10/min; signup, password-reset request, reset, and change-password 5 per 10 min; email verification and public booking 10 per 10 min. It also adds a per-account lockout: 5 failed passwords within 15 minutes lock the email for 15 minutes, stored in the `LoginThrottle` table, and an admin password reset unlocks it. `X-Real-IP` is trusted only from loopback or private peers. It returns 429 with `Retry-After`. Verified by `scripts/ratelimit-check.mjs`. The nginx template is still recommended as a first layer. Trade-off: anyone who knows an email can lock that account for 15 minutes. The owner can unlock it with a password reset.
 
 ### S-04: Booking spam / capacity DoS (Medium)
 

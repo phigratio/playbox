@@ -21,6 +21,10 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH 
 
 async function newPage(label, viewport = { width: 1366, height: 900 }) {
   const ctx = await browser.newContext({ viewport, timezoneId: "Asia/Dhaka" });
+  // Each context looks like a separate client to the per-IP rate limits (the server trusts X-Real-IP
+  // from loopback). Only API requests get the header; third-party hosts would reject it in CORS.
+  const clientIp = `203.0.113.${1 + Math.floor(Math.random() * 254)}`;
+  await ctx.route(`${new URL(process.env.E2E_API ?? "http://localhost:3001").origin}/**`, (route) => route.continue({ headers: { ...route.request().headers(), "x-real-ip": clientIp } }));
   const page = await ctx.newPage();
   page.consoleErrors = [];
   page.on("console", (m) => { if (m.type() === "error") page.consoleErrors.push(m.text()); });

@@ -169,3 +169,19 @@ assert.equal(savedBill.serviceSubtotal, 1000);
 assert.equal(savedBill.snackSubtotal, 160);
 
 console.log("API smoke checks passed: public data, service slots/capacity, online and phone booking, admin authorization, and service-plus-snack billing.");
+
+// Rate-limit client identification (T-06): X-Real-IP is trusted only from loopback/private peers.
+const { clientIp, takeToken } = await import("../src/server/middleware.ts");
+const fakeReq = (remoteAddress, realIp) => ({ socket: { remoteAddress }, headers: realIp ? { "x-real-ip": realIp } : {} });
+assert.equal(clientIp(fakeReq("8.8.8.8", "1.2.3.4")), "8.8.8.8", "public peer cannot spoof X-Real-IP");
+assert.equal(clientIp(fakeReq("::ffff:8.8.4.4", "1.2.3.4")), "8.8.4.4");
+assert.equal(clientIp(fakeReq("127.0.0.1", "1.2.3.4")), "1.2.3.4");
+assert.equal(clientIp(fakeReq("::ffff:172.18.0.1", "5.6.7.8")), "5.6.7.8", "docker bridge peer is trusted");
+assert.equal(clientIp(fakeReq("172.32.0.1", "5.6.7.8")), "172.32.0.1", "172.32/16 is public");
+assert.equal(clientIp(fakeReq("10.0.0.5")), "10.0.0.5");
+const rule = { capacity: 2, perMs: 60_000 };
+assert.equal(takeToken("smoke", rule, 0), 0);
+assert.equal(takeToken("smoke", rule, 0), 0);
+assert.ok(takeToken("smoke", rule, 0) > 0, "third request in the same instant is limited");
+assert.equal(takeToken("smoke", rule, 30_000), 0, "a token refills after perMs / capacity");
+console.log("Rate-limit helpers: client IP trust rules and token bucket behave as expected.");

@@ -4,6 +4,7 @@
 // service, double check-in of one booking, and double check-out / double payment of one visit.
 // Run: node scripts/race-check.mjs   env: API_URL (default http://localhost:3001), RACE_SERVICE (default seed-vr), RACE_N (default 12)
 import fs from "node:fs";
+import "./test-client-ip.mjs";
 const API = process.env.API_URL ?? "http://localhost:3001";
 const serviceId = process.env.RACE_SERVICE ?? "seed-vr";
 const N = Number(process.env.RACE_N ?? 12);

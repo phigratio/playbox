@@ -35,6 +35,9 @@ app Playbox {
   client: {
     rootComponent: import App from "@src/client/App"
   },
+  server: {
+    middlewareConfigFn: import { serverMiddlewareFn } from "@src/server/middleware"
+  },
   emailSender: {
     provider: SMTP,
     defaultFrom: {

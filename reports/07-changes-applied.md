@@ -81,3 +81,12 @@
 - **UI:** an admin **Team** tab (list, role select, Reset password, Deactivate/Reactivate with confirmations, Add a team member with a one-time password box); a **My account** link in the console; **`/account`** (`AccountPage.tsx`) for every signed-in role, to change the password; a console banner while on a temporary password.
 - **Tests:** `scripts/team-check.mjs` (new, 20 API checks on the real stack); `scripts/e2e-browser.mjs` adds Team create → member signs in with the one-time password → forced change → re-login (27/27). `scripts/ts-resolve.mjs` (new) lets the Node test scripts import TS files that use extensionless imports.
 - **Fix:** the T-05 overview banner failed Wasp's SDK type-check (`data` possibly undefined). Vite doesn't type-check, so the browser pass didn't catch it. From now on `wasp build` runs before every commit.
+
+## T-06: app-level rate limiting and account lockout (2026-12-06)
+- **`src/server/middleware.ts`** (new), registered through `app.server.middlewareConfigFn` in `main.wasp`. It runs once per request on `/auth/*` and `/operations/*`, after JSON body parsing.
+  - **Per-IP token buckets (POST):** `/auth/email/login` 10/min; `signup`, `request-password-reset`, `reset-password`, and `/operations/change-own-password` 5 per 10 min; `verify-email` and `/operations/create-booking` 10 per 10 min. Over the limit returns `429` with `Retry-After` and a readable message.
+  - **Client IP:** `X-Real-IP` is honoured only when the TCP peer is loopback or private (nginx through the Docker bridge). Direct clients are keyed by their socket address and can't spoof it.
+  - **Account lockout:** after 5 `401`s for an email within 15 minutes, that email gets `429` for 15 minutes, even with the right password. A successful sign-in clears the count, and `400`/`403` don't count. Stored in the new `LoginThrottle` table (`migrations/20261206220000_add_login_throttle`). An admin password reset also clears it.
+  - Fails open (logs and continues) if the throttle table can't be reached.
+- **Tests:** `scripts/ratelimit-check.mjs` (new): IP limit, per-account lockout across IPs, count reset on success, booking limit. `scripts/api-smoke.mjs` unit-checks the IP trust rules and the token bucket. `scripts/test-client-ip.mjs` (new) gives test requests distinct client IPs. `e2e-browser.mjs` injects one per browser context, on API requests only.
+- **Verified:** ratelimit-check all pass; the login form shows the lockout message; race-check, team-check, smoke, probes, and e2e 27/27 (twice) still pass.

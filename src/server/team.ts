@@ -111,6 +111,8 @@ export const resetUserPassword = async (args: any, context: any) => {
   await updateAuthIdentityProviderData<"email">(providerId, existing, { hashedPassword: password, isEmailVerified: true });
   await context.entities.User.update({ where: { id: target.id }, data: { mustChangePassword: true } });
   await endSessions(target.id);
+  // A reset is also how the owner unlocks an account locked by failed sign-ins (T-06).
+  await prisma.loginThrottle.deleteMany({ where: { email: identity.providerUserId } });
   return { email: identity.providerUserId, temporaryPassword: password };
 };
 
