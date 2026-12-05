@@ -155,12 +155,18 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
   const { ctx, page } = await newPage("staff");
   await check("staff login", () => login(page, env.PLAYBOX_SEED_STAFF_EMAIL, env.PLAYBOX_SEED_STAFF_PASSWORD));
   await check("staff sees only Bookings + Floor tabs", async () => { await page.goto(`${BASE}/admin`); await page.waitForSelector(".admin-nav button"); const labels = await page.locator(".admin-nav button").allInnerTexts(); await shot(page, "default"); if (labels.join("|") !== "Bookings|Floor & bills") throw new Error(labels.join("|")); });
-  await check("staff: walk-in check-in", async () => {
+  await check("staff: walk-in, check out, mark paid", async () => {
     await openTab(page, "Floor & bills");
     const form = page.locator("form.stack-form").first();
     await form.locator("input").first().fill(`E2E Staff walkin ${RUN}`);
     await form.locator("button[type=submit]").click();
-    const n = await notice(page); await shot(page, "floor"); if (n.error) throw new Error(n.text);
+    let n = await notice(page); await shot(page, "floor"); if (n.error) throw new Error(n.text);
+    // Clean up so repeated runs do not fill the service: check out and settle this visit.
+    const row = page.locator(".visit-row", { hasText: `E2E Staff walkin ${RUN}` });
+    await row.getByRole("button", { name: "Check out" }).click();
+    await page.waitForTimeout(800); n = await notice(page); if (n.error) throw new Error(`checkout: ${n.text}`);
+    await page.locator(".bill-row", { hasText: `E2E Staff walkin ${RUN}` }).getByRole("button", { name: "Paid" }).click();
+    await page.waitForTimeout(800); n = await notice(page); if (n.error) throw new Error(`paid: ${n.text}`);
   });
   await check("staff: no console errors", async () => { if (page.consoleErrors.length) throw new Error(page.consoleErrors.join(" | ")); });
   await ctx.close();

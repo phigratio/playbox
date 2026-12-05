@@ -23,7 +23,7 @@
 | Q07 | Currency `ZZZZ` crashes UI | DEFECT | ok | Low | Fixed |
 | Q08 | Opening time `09:75` | DEFECT | ok | Low | Fixed |
 | Q09 | 5k-char cafe phone | DEFECT | ok | Low | Fixed |
-| Q10 | Concurrent bookings overbook a 1-unit service | DEFECT | DEFECT | **Medium** | T-04 |
+| Q10 | Concurrent bookings overbook a 1-unit service | DEFECT | ok | **Medium** | **Fixed** (T-04; real-DB check in `scripts/race-check.mjs`) |
 | Q11 | Walk-in seated on a unit reserved for the next slot | DEFECT | DEFECT | **Medium** | T-10 |
 | Q12 | Online availability ignores guests already on the floor | DEFECT | DEFECT | **Medium** | T-10 |
 | Q13 | "Player capacity" only caps a single group, not the venue | DEFECT | DEFECT | Low | T-14 |
@@ -34,6 +34,8 @@
 | Q18 | **Unpaid bills older than 7 days vanish from the console** | DEFECT | DEFECT | **High (revenue)** | T-05 |
 | Q19 | Customer blocked from staff console (control) | ok | ok | | |
 | Q20 | Staff blocked from admin settings (control) | ok | ok | | |
+| Q21 | Re-confirming a cancelled booking skips the capacity check, so a full slot is overbooked | DEFECT | ok | Medium | **Fixed** (T-04) |
+| Q22 | **Checking out a guest who came from a booking fails with a 500** (`Booking` missing from `checkOutGuest` entities in `main.wasp`) | DEFECT | ok | **High** | **Fixed** (T-04) |
 
 ## Functional and UI findings (code review)
 
@@ -52,7 +54,7 @@
 | U11 | Bookings list is capped at 50 upcoming, with no past bookings, date filter, or search | Medium | Open (T-13) |
 | U12 | The weekly revenue window starts at UTC midnight, not cafe-local midnight, and filters by check-in while charting by check-out | Low | Open |
 | U13 | `src/client/LoginPage.tsx` is unused (dead code) | Info | Open |
-| U14 | The `settings` object in `scripts/api-smoke.mjs` has a duplicate `currency` key | Info | Open |
+| U14 | The `settings` object in `scripts/api-smoke.mjs` has a duplicate `currency` key | Info | **Fixed** (T-04) |
 | U15 | All operations use `any`; no lint; no type-check in CI (Vite doesn't type-check) | Medium | Open (T-16) |
 | U16 | Every CSS file is a single minified line in the source tree, which is unmaintainable | Low | Open |
 | U17 | Node version mismatch: CI 24.22.1 vs README 22.12 | Low | Open |
@@ -61,6 +63,7 @@
 | U20 | Check-out has no confirmation; one mis-tap bills the guest and ends the session with no undo | Medium | Open |
 | U21 | On phones, each console tab was as wide as the screen, so only one tab showed (staff couldn't find "Floor & bills") | Medium | **Fixed** (T-01) |
 | U22 | Overview "Bookings today" card says "N still to check in" but N counts every upcoming booking, not today's | Low | Open (T-12) |
+| U24 | `qa-probes.mjs` gave every operation every entity, so a missing `entities:` declaration in `main.wasp` (Q22) was invisible. It now scopes entities per operation from `main.wasp` | Medium | **Fixed** (T-04) |
 | U23 | No favicon (404 on every page), and `wasp start` failed because there was no `public/` directory | Low | **Fixed** (T-01) |
 
 ## Live checks (2026-12-06)

@@ -51,3 +51,14 @@
 - **`src/client/Main.css`:** on phones (≤ 650 px), each console tab was as wide as the screen, so staff saw only one tab and nothing hinted that the others existed (U21). Added `width:auto` to the mobile tab rule. This bug predates `Ares`.
 - **`scripts/e2e-browser.mjs`** (new): a headless-Chrome pass over the landing and booking pages and every console tab as Admin, Staff, and Customer. It covers the phone booking, the invalid-phone error notice, walk-in, snack, check-out, paid, add or hide a service, save settings, add a snack, and role gating. Run `npm install --no-save playwright-core` first. It reads the seed accounts from `.env.server`.
 - No regressions from the `Ares` changes were found.
+
+## T-04: atomic booking and floor actions (2026-12-06)
+- **`operations.ts` `withExclusiveLock(context, key, work)`:** when the operation's entities are the real Prisma client (Wasp passes `prisma.<model>` directly), `work` runs in `prisma.$transaction` after `pg_advisory_xact_lock(hashtextextended(key, 0))`, with transaction-bound entity delegates. In unit tests with stubbed entities it falls back to an in-process mutex.
+- **Lock keys:** `playbox:booking:<serviceId>:<YYYY-MM-DD>` covers online and phone bookings, re-confirming a cancelled booking, walk-ins (today), and booking check-ins (today). `playbox:visit:<id>` covers check-out and mark-paid. Each locked section re-reads its rows, so a double click or two staff devices can't create two visits, two bills, or two payments.
+- **`updateBookingStatus`:** re-confirming a `CANCELLED` booking now runs the same locked capacity check (Q21).
+- **`main.wasp`:** `checkOutGuest` now declares `Booking`. Without it, **every check-out of a booked guest returned a 500** after the bill was written, leaving the booking stuck in `CHECKED_IN` (Q22). This was also on `main` and in production.
+- **`scripts/qa-probes.mjs`:** gives each operation only its declared entities (U24). New probes Q21 and Q22.
+- **`scripts/api-smoke.mjs`:** the walk-in fixture now stubs `CafeSettings`; removed the duplicate `currency` key (U14).
+- **`scripts/race-check.mjs`** (new): concurrent requests against the running server and real Postgres (bookings, walk-ins, double check-in, double check-out, double payment).
+- **`scripts/e2e-browser.mjs`:** the staff walk-in step now checks out and settles its own visit, so the pass can be re-run.
+- **Verified:** probes (Q10, Q21, Q22 ok; remaining DEFECTs Q11–Q15, Q18), `test:api`, `race-check` (5/5 PASS), e2e 22/22 twice in a row.

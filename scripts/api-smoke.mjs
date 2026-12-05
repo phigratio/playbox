@@ -39,7 +39,6 @@ const settings = {
   openDays: "0,1,2,3,4,5,6",
   slotMinutes: 60,
   capacity: 2,
-  currency: "BDT",
 };
 const bookings = [];
 const services = [{ id: "default-ps5", name: "PS5 station", billingUnit: "HOURLY", price: 250, durationMinutes: 60, capacity: 2, active: true }];
@@ -93,6 +92,7 @@ assert.equal(phoneBooking.source, "PHONE");
 const walkInContext = {
   user: { role: "ADMIN" },
   entities: {
+    CafeSettings: { findUnique: async () => settings },
     CafeService: { findUnique: async () => services[0] },
     Visit: {
       findMany: async () => [],

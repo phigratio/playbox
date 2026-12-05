@@ -13,7 +13,7 @@ The order is risk first: production exposure, then revenue and integrity, then s
 - [x] **T-01** On Ubuntu: `wasp build`, `npm run test:api`, `scripts/qa-probes.mjs`, and a manual browser pass over every tab as Admin, Staff, and Customer. Fix anything the `Ares` changes broke.
 - [ ] **T-02** Merge `Ares` into `main` through a reviewed PR, then deploy (this ships the S-08/S-11–S-15 fixes and the S-01 CI guard).
 - [ ] **T-03** Users and passwords: password change, admin password reset, team tab, role change, deactivate (S-02, S-09, F-01, F-02).
-- [ ] **T-04** Atomic booking with a transaction and advisory lock (S-05, Q10).
+- [x] **T-04** Atomic booking with a transaction and advisory lock (S-05, Q10).
 - [ ] **T-05** Unpaid bills ledger independent of the 7-day window (Q18, F-03).
 - [ ] **T-06** App-level login and booking rate limiting plus per-account lockout (S-03, S-04).
 - [ ] **T-07** Audit log model, writes from every staff/admin action, Activity tab (S-07, F-04).

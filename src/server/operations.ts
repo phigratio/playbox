@@ -1,4 +1,4 @@
-import { HttpError } from "wasp/server";
+import { HttpError, prisma } from "wasp/server";
 
 const DEFAULT_SETTINGS = {
   id: "default",
@@ -73,6 +73,47 @@ const hourKeyInZone = (date: Date, timeZone: string) => {
   const parts = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", hourCycle: "h23" }).formatToParts(date);
   return `${parts.find((part) => part.type === "hour")?.value}:00`;
 };
+
+// Prisma delegate names for the entities an operation may receive.
+const ENTITY_DELEGATES: Record<string, string> = {
+  CafeSettings: "cafeSettings",
+  CafeService: "cafeService",
+  Booking: "booking",
+  Visit: "visit",
+  SnackItem: "snackItem",
+  SnackOrder: "snackOrder",
+};
+
+// In-process fallback, used only when the entities are not the real Prisma client (unit tests and probes).
+const localLocks = new Map<string, Promise<void>>();
+async function withLocalLock<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const previous = localLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const current = previous.then(() => new Promise<void>((resolve) => { release = resolve; }));
+  localLocks.set(key, current);
+  await previous;
+  try {
+    return await work();
+  } finally {
+    release();
+    if (localLocks.get(key) === current) localLocks.delete(key);
+  }
+}
+
+// Runs `work` while holding an exclusive lock on `key`. In production that is a Postgres
+// transaction-scoped advisory lock, so two requests can never both pass a capacity check and then
+// both insert (QA probe Q10). `work` receives entity delegates bound to the transaction.
+async function withExclusiveLock<T>(context: any, key: string, work: (entities: any) => Promise<T>): Promise<T> {
+  const usesRealDb = Object.entries(context.entities).some(([name, delegate]) => delegate === (prisma as any)[ENTITY_DELEGATES[name]]);
+  if (!usesRealDb) return withLocalLock(key, () => work(context.entities));
+  return prisma.$transaction(async (tx: any) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+    const entities = Object.fromEntries(Object.keys(context.entities).map((name) => [name, tx[ENTITY_DELEGATES[name]] ?? context.entities[name]]));
+    return work(entities);
+  }, { maxWait: 10_000, timeout: 15_000 });
+}
+
+const bookingLockKey = (serviceId: string, date: string) => `playbox:booking:${serviceId}:${date}`;
 
 async function getSettings(context: any) {
   const settings = await context.entities.CafeSettings.findUnique({ where: { id: "default" } });
@@ -181,23 +222,26 @@ async function createBookingRecord(args: any, context: any, source: "ONLINE" | "
     throw new HttpError(400, "Enter a name and a valid phone number.");
   }
   if (notes.length > LIMITS.notes) throw new HttpError(400, `Notes must be ${LIMITS.notes} characters or fewer.`);
-  const { day, service } = await findSlot(context, date, startTime, partySize, serviceId, units);
-  return context.entities.Booking.create({
-    data: {
-      serviceId: service.id,
-      serviceName: service.name,
-      serviceRate: service.price,
-      billingUnit: service.billingUnit,
-      durationMinutes: service.durationMinutes,
-      units,
-      name,
-      phone,
-      bookingDay: day,
-      startTime,
-      partySize,
-      source,
-      notes: notes || null,
-    },
+  // The capacity check and the insert must run under one lock, or concurrent requests can overbook.
+  return withExclusiveLock(context, bookingLockKey(serviceId, date), async (entities) => {
+    const { day, service } = await findSlot({ ...context, entities }, date, startTime, partySize, serviceId, units);
+    return entities.Booking.create({
+      data: {
+        serviceId: service.id,
+        serviceName: service.name,
+        serviceRate: service.price,
+        billingUnit: service.billingUnit,
+        durationMinutes: service.durationMinutes,
+        units,
+        name,
+        phone,
+        bookingDay: day,
+        startTime,
+        partySize,
+        source,
+        notes: notes || null,
+      },
+    });
   });
 }
 
@@ -362,59 +406,78 @@ export const createPhoneBooking = async (args: any, context: any) => {
 
 export const checkInGuest = async (args: any, context: any) => {
   requireStaff(context);
-  let booking: any = null;
+  const settings = await getSettings(context);
+  const todayKey = dateKeyInZone(new Date(), settings.timeZone);
   if (args.bookingId) {
-    booking = await context.entities.Booking.findUnique({ where: { id: String(args.bookingId) }, include: { visit: true } });
-    if (!booking || booking.status === "CANCELLED") throw new HttpError(404, "Booking not found or cancelled.");
-       if (booking.visit) throw new HttpError(409, "This booking already has a check-in record.");
+    const bookingId = String(args.bookingId);
+    const found = await context.entities.Booking.findUnique({ where: { id: bookingId } });
+    if (!found) throw new HttpError(404, "Booking not found or cancelled.");
+    // Same lock as new bookings and walk-ins for this service today; the booking is re-read inside it
+    // so two staff pressing "Check in" at once cannot create two visits.
+    return withExclusiveLock(context, bookingLockKey(found.serviceId, todayKey), async (entities) => {
+      const booking = await entities.Booking.findUnique({ where: { id: bookingId }, include: { visit: true } });
+      if (!booking || booking.status === "CANCELLED") throw new HttpError(404, "Booking not found or cancelled.");
+      if (booking.visit) throw new HttpError(409, "This booking already has a check-in record.");
+      const visit = await entities.Visit.create({
+        data: {
+          serviceId: booking.serviceId,
+          serviceName: booking.serviceName,
+          serviceRate: booking.serviceRate,
+          billingUnit: booking.billingUnit,
+          units: booking.units,
+          bookingId: booking.id,
+          name: booking.name,
+          phone: booking.phone,
+          partySize: booking.partySize,
+        },
+      });
+      await entities.Booking.update({ where: { id: booking.id }, data: { status: "CHECKED_IN" } });
+      return visit;
+    });
   }
-  const service = booking ? null : await getService(context, String(args.serviceId ?? ""));
-  const name = String(booking?.name ?? args.name ?? "").trim();
-  const partySize = Number(booking?.partySize ?? args.partySize ?? 1);
-  const units = Number(booking?.units ?? args.units ?? 1);
-  const walkInPhone = booking ? "" : String(args.phone ?? "").trim();
+  const service = await getService(context, String(args.serviceId ?? ""));
+  const name = String(args.name ?? "").trim();
+  const partySize = Number(args.partySize ?? 1);
+  const units = Number(args.units ?? 1);
+  const walkInPhone = String(args.phone ?? "").trim();
   if (name.length < 2 || name.length > LIMITS.name || !Number.isInteger(partySize) || partySize < 1) throw new HttpError(400, "Enter a guest name and a valid player count.");
   if (walkInPhone && !isValidPhone(walkInPhone)) throw new HttpError(400, "Enter a valid phone number or leave it blank.");
-  if (!Number.isInteger(units) || units < 1 || units > Number(booking?.units ?? service?.capacity ?? 0)) throw new HttpError(400, "Choose a valid number of service units.");
-  if (!booking) {
-    const activeVisits = await context.entities.Visit.findMany({ where: { serviceId: service.id, checkOutAt: null } });
+  if (!Number.isInteger(units) || units < 1 || units > service.capacity) throw new HttpError(400, "Choose a valid number of service units.");
+  // Walk-ins take the same per-service, per-day lock as bookings so concurrent check-ins cannot both
+  // pass the capacity check (S-05).
+  return withExclusiveLock(context, bookingLockKey(service.id, todayKey), async (entities) => {
+    const activeVisits = await entities.Visit.findMany({ where: { serviceId: service.id, checkOutAt: null } });
     const occupiedUnits = activeVisits.reduce((total: number, visit: any) => total + Number(visit.units ?? 1), 0);
     if (occupiedUnits + units > service.capacity) throw new HttpError(409, "That service is at capacity right now.");
-  }
-  const visit = await context.entities.Visit.create({
-    data: {
-      serviceId: booking?.serviceId ?? service.id,
-      serviceName: booking?.serviceName ?? service.name,
-      serviceRate: booking?.serviceRate ?? service.price,
-      billingUnit: booking?.billingUnit ?? service.billingUnit,
-      units,
-      bookingId: booking?.id ?? null,
-      name,
-      phone: booking?.phone ?? walkInPhone,
-      partySize,
-    },
+    return entities.Visit.create({
+      data: { serviceId: service.id, serviceName: service.name, serviceRate: service.price, billingUnit: service.billingUnit, units, bookingId: null, name, phone: walkInPhone, partySize },
+    });
   });
-  if (booking) await context.entities.Booking.update({ where: { id: booking.id }, data: { status: "CHECKED_IN" } });
-  return visit;
 };
+
+const visitLockKey = (visitId: string) => `playbox:visit:${visitId}`;
 
 export const checkOutGuest = async (args: any, context: any) => {
   requireStaff(context);
-  const visit = await context.entities.Visit.findUnique({ where: { id: String(args.visitId) }, include: { snackOrders: true } });
-  if (!visit || visit.checkOutAt) throw new HttpError(404, "Active visit not found.");
-  const now = new Date();
-  const billedHours = Math.max(1, Math.ceil((now.getTime() - visit.checkInAt.getTime()) / 3_600_000));
-  const serviceSubtotal = visit.billingUnit === "HOURLY"
-    ? asNumber(visit.serviceRate) * billedHours * visit.units
-    : asNumber(visit.serviceRate) * visit.units;
-  const snackSubtotal = visit.snackOrders.reduce((sum: number, order: any) => sum + order.quantity * asNumber(order.unitPrice), 0);
-  const billTotal = Math.round((serviceSubtotal + snackSubtotal) * 100) / 100;
-  const updated = await context.entities.Visit.update({
-    where: { id: visit.id },
-    data: { checkOutAt: now, billedHours, serviceSubtotal, snackSubtotal, billTotal },
+  const visitId = String(args.visitId ?? "");
+  // Locked and transactional: the bill and the booking status are written together, exactly once.
+  return withExclusiveLock(context, visitLockKey(visitId), async (entities) => {
+    const visit = await entities.Visit.findUnique({ where: { id: visitId }, include: { snackOrders: true } });
+    if (!visit || visit.checkOutAt) throw new HttpError(404, "Active visit not found.");
+    const now = new Date();
+    const billedHours = Math.max(1, Math.ceil((now.getTime() - new Date(visit.checkInAt).getTime()) / 3_600_000));
+    const serviceSubtotal = visit.billingUnit === "HOURLY"
+      ? asNumber(visit.serviceRate) * billedHours * visit.units
+      : asNumber(visit.serviceRate) * visit.units;
+    const snackSubtotal = visit.snackOrders.reduce((sum: number, order: any) => sum + order.quantity * asNumber(order.unitPrice), 0);
+    const billTotal = Math.round((serviceSubtotal + snackSubtotal) * 100) / 100;
+    const updated = await entities.Visit.update({
+      where: { id: visit.id },
+      data: { checkOutAt: now, billedHours, serviceSubtotal, snackSubtotal, billTotal },
+    });
+    if (visit.bookingId) await entities.Booking.update({ where: { id: visit.bookingId }, data: { status: "COMPLETED" } });
+    return { ...updated, billedHours, serviceSubtotal, snackSubtotal, billTotal };
   });
-  if (visit.bookingId) await context.entities.Booking.update({ where: { id: visit.bookingId }, data: { status: "COMPLETED" } });
-  return { ...updated, billedHours, serviceSubtotal, snackSubtotal, billTotal };
 };
 
 export const addSnackCharge = async (args: any, context: any) => {
@@ -438,10 +501,13 @@ export const addSnackCharge = async (args: any, context: any) => {
 
 export const markVisitPaid = async (args: any, context: any) => {
   requireStaff(context);
-  const visit = await context.entities.Visit.findUnique({ where: { id: String(args.visitId) } });
-  if (!visit || !visit.checkOutAt || visit.billTotal == null) throw new HttpError(400, "Check out this guest before recording payment.");
-  if (visit.payment === "PAID") throw new HttpError(409, "Payment for this visit was already recorded.");
-  return context.entities.Visit.update({ where: { id: visit.id }, data: { payment: "PAID", paidAt: new Date() } });
+  const visitId = String(args.visitId ?? "");
+  return withExclusiveLock(context, visitLockKey(visitId), async (entities) => {
+    const visit = await entities.Visit.findUnique({ where: { id: visitId } });
+    if (!visit || !visit.checkOutAt || visit.billTotal == null) throw new HttpError(400, "Check out this guest before recording payment.");
+    if (visit.payment === "PAID") throw new HttpError(409, "Payment for this visit was already recorded.");
+    return entities.Visit.update({ where: { id: visit.id }, data: { payment: "PAID", paidAt: new Date() } });
+  });
 };
 
 export const updateCafeSettings = async (args: any, context: any) => {
@@ -534,5 +600,13 @@ export const updateBookingStatus = async (args: any, context: any) => {
   if (!["CONFIRMED", "CANCELLED"].includes(status)) throw new HttpError(400, "Choose a valid booking status.");
   const booking = await context.entities.Booking.findUnique({ where: { id }, include: { visit: true } });
   if (!booking || booking.visit) throw new HttpError(404, "This booking can no longer be changed.");
+  if (status === "CONFIRMED" && booking.status === "CANCELLED") {
+    // Re-confirming takes the slot back, so it needs the same locked capacity check as a new booking.
+    const date = new Date(booking.bookingDay).toISOString().slice(0, 10);
+    return withExclusiveLock(context, bookingLockKey(booking.serviceId, date), async (entities) => {
+      await findSlot({ ...context, entities }, date, booking.startTime, booking.partySize, booking.serviceId, booking.units);
+      return entities.Booking.update({ where: { id }, data: { status } });
+    });
+  }
   return context.entities.Booking.update({ where: { id }, data: { status } });
 };

@@ -9,7 +9,15 @@ for (const [key, value] of Object.entries({
   WASP_SERVER_URL: "http://localhost:3001", WASP_WEB_CLIENT_URL: "http://localhost:3000",
 })) process.env[key] ??= value;
 const repo = new URL("..", import.meta.url);
-const ops =await import(new URL("src/server/operations.ts", repo).href);
+const rawOps = await import(new URL("src/server/operations.ts", repo).href);
+// Give each operation only the entities main.wasp declares for it, as Wasp does at runtime, so a
+// missing declaration shows up here instead of as a 500 in production.
+const { readFileSync } = await import("node:fs");
+const declared = Object.fromEntries(readFileSync(new URL("main.wasp", repo), "utf8").split(/^(?=query |action )/m).slice(1)
+  .map((block) => [/^\w+\s+(\w+)/.exec(block)[1], (/entities:\s*\[([^\]]*)\]/.exec(block)?.[1] ?? "").split(",").map((e) => e.trim()).filter(Boolean)]));
+if (Object.keys(declared).length < 10) throw new Error("could not parse operations from main.wasp");
+const ops = Object.fromEntries(Object.entries(rawOps).map(([name, fn]) => [name, typeof fn !== "function" || !declared[name] ? fn
+  : (args, ctx) => fn(args, { ...ctx, entities: Object.fromEntries(declared[name].map((e) => [e, ctx.entities[e]])) })]));
 
 const dhakaKey = (offsetDays = 0) => {
   const p = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
@@ -82,6 +90,8 @@ const probes = {
   "Q18 unpaid bill older than 7 days hidden from staff console": async () => { const { staff, db } = makeDb(); db.visits.push({ id: "old", serviceName: "PS5", checkInAt: new Date(Date.now() - 9 * 864e5), checkOutAt: new Date(Date.now() - 9 * 864e5), billTotal: 500, payment: "UNPAID" }); const r = await ops.getAdminOverview(undefined, staff); return !r.visits.some((v) => v.id === "old"); },
   "Q19 customer role blocked from staff console (control)": async () => { const { db, ...c } = makeDb(); return accepted(() => ops.getAdminOverview(undefined, { ...c.anon, user: { role: "CUSTOMER" } })); },
   "Q20 staff blocked from admin settings (control)": async () => { const { staff } = makeDb(); return accepted(() => ops.updateCafeSettings(settingsArgs, staff)); },
+  "Q22 checking out a booked guest fails (Booking entity not declared)": async () => { const { anon, staff, db } = makeDb(); db.bookings.push({ id: "bk-t", serviceId: "default-ps5", serviceName: "PS5", serviceRate: 250, billingUnit: "HOURLY", units: 1, name: "Booked guest", phone: "01700000000", partySize: 1, bookingDay: new Date(`${dhakaKey(0)}T00:00:00Z`), startTime: "22:00", durationMinutes: 60, status: "CONFIRMED" }); const v = await ops.checkInGuest({ bookingId: "bk-t" }, staff); const ok = await accepted(() => ops.checkOutGuest({ visitId: v.id }, staff)); return !ok || db.bookings[0].status !== "COMPLETED"; },
+  "Q21 re-confirming a cancelled booking overbooks a full slot": async () => { const { anon, staff } = makeDb(); const first = await ops.createBooking(base, anon); await ops.updateBookingStatus({ bookingId: first.id, status: "CANCELLED" }, staff); await ops.createBooking({ ...base, name: "Second" }, anon); return accepted(() => ops.updateBookingStatus({ bookingId: first.id, status: "CONFIRMED" }, staff)); },
 };
 
 const results = [];

@@ -13,7 +13,7 @@
 | S-02 | **High** | Demo Admin/Staff/Customer accounts live in production; passwords stored in plaintext on the VPS and shared in chat; no way to rotate them in the app | Partial (CI stops re-seeding); rotation Open |
 | S-03 | **High** | No brute-force protection on login, signup, or password reset | Partial (nginx template); app-level Open |
 | S-04 | Medium | Unauthenticated online booking with no throttling or per-phone cap, so capacity can be filled by a script (booking denial of service) | Partial |
-| S-05 | Medium | Booking race condition (check-then-insert without a lock) allows overbooking | Open |
+| S-05 | Medium | Booking race condition (check-then-insert without a lock) allows overbooking | **Fixed** (T-04) |
 | S-06 | Medium | Vulnerable dependency tree from Wasp 0.20.2 (nodemailer, react-router, zod, express-side libraries, dev-only critical vitest/tinypool) | Open |
 | S-07 | Medium | No audit trail for staff/admin actions (cancellations, payments, price changes) | Open |
 | S-08 | Medium | Web app missing CSP, anti-framing, and HSTS; nginx `add_header` inheritance bug dropped headers on all JS/CSS | Fixed (needs deploy) |
@@ -73,6 +73,7 @@ Wasp 0.20 has no login throttling, and nothing sits in front of `/auth/email/log
 
 `findSlot()` reads bookings and `Booking.create()` inserts later, with no transaction. Probe Q10 shows two concurrent requests both succeed on a 1-unit service.
 **Fix (T-04):** wrap the check and the insert in `prisma.$transaction` and take `pg_advisory_xact_lock(hashtext(serviceId || bookingDay))` first. Do the same for walk-in check-in. Details are in `05-improvements.md`.
+**Status: Fixed on `Ares` (T-04).** `withExclusiveLock()` in `operations.ts` takes `pg_advisory_xact_lock(hashtextextended('playbox:booking:<service>:<day>', 0))` inside an interactive transaction for online and phone bookings, re-confirming a cancelled booking, walk-ins, and booking check-ins. A per-visit lock covers check-out and payment. Verified on real Postgres by `scripts/race-check.mjs`: before the fix, 20 concurrent requests booked a 1-unit room 2, 7, and 6 times; after it, exactly once on every run.
 
 ### S-06: Vulnerable dependencies (Medium)
 
