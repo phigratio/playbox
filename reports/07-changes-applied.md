@@ -62,3 +62,8 @@
 - **`scripts/race-check.mjs`** (new): concurrent requests against the running server and real Postgres (bookings, walk-ins, double check-in, double check-out, double payment).
 - **`scripts/e2e-browser.mjs`:** the staff walk-in step now checks out and settles its own visit, so the pass can be re-run.
 - **Verified:** probes (Q10, Q21, Q22 ok; remaining DEFECTs Q11–Q15, Q18), `test:api`, `race-check` (5/5 PASS), e2e 22/22 twice in a row.
+
+## T-05: unpaid bills ledger (2026-12-06)
+- **`getAdminOverview`:** two extra queries with no date window: active visits (`checkOutAt: null`, oldest first) and unpaid checked-out bills (oldest first). It returns `activeVisits`, `unpaidVisits`, and `outstanding { count, total, oldestCheckOutAt }`. The 7-day `visits` list now only feeds the analytics. A shared `presentVisit()` converts Decimal fields to numbers.
+- **`AdminDashboard.tsx`:** "On the floor" and "Unpaid bills" use the new lists. Each bill shows its check-out time, with a date if it isn't from today. The unpaid panel header shows the count and total. The overview shows an amber banner when anything is outstanding ("BDT 1,060 outstanding across 3 unpaid bills, oldest from 26 Nov…"), with a link to Floor & bills.
+- **Verified:** a 10-day-old unpaid bill inserted directly into Postgres appears for Admin and Staff, both through the API and in the UI. Q18 now passes. e2e 22/22.

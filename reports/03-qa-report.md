@@ -31,7 +31,7 @@
 | Q15 | A booking for another day can be checked in today | DEFECT | DEFECT | Low | T-11 |
 | Q16 | Paying twice overwrites `paidAt` | DEFECT | ok | Low | Fixed |
 | Q17 | Anonymous query writes to DB | DEFECT | ok | Low | Fixed |
-| Q18 | **Unpaid bills older than 7 days vanish from the console** | DEFECT | DEFECT | **High (revenue)** | T-05 |
+| Q18 | **Unpaid bills older than 7 days vanish from the console** | DEFECT | ok | **High (revenue)** | **Fixed** (T-05) |
 | Q19 | Customer blocked from staff console (control) | ok | ok | | |
 | Q20 | Staff blocked from admin settings (control) | ok | ok | | |
 | Q21 | Re-confirming a cancelled booking skips the capacity check, so a full slot is overbooked | DEFECT | ok | Medium | **Fixed** (T-04) |

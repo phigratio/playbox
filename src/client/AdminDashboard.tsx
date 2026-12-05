@@ -43,6 +43,14 @@ const bookingDayLabel = (value: Date | string) => {
   return new Intl.DateTimeFormat("en", { day: "numeric", month: "short", timeZone: "UTC" }).format(date);
 };
 
+// "18:40" for today, "3 Dec 18:40" for older bills, so stale unpaid bills stand out.
+const billedAtLabel = (value: Date | string, timeZone = "Asia/Dhaka") => {
+  const date = value instanceof Date ? value : new Date(value);
+  const time = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(date);
+  const sameDay = new Intl.DateTimeFormat("en-CA", { timeZone }).format(date) === todayKey(timeZone);
+  return sameDay ? time : `${new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short" }).format(date)} ${time}`;
+};
+
 const money = (amount: number, currency = "BDT") => new Intl.NumberFormat("en-BD", {
   style: "currency",
   currency,
@@ -82,7 +90,8 @@ export default function AdminDashboard() {
   const phoneService = services.find((service: any) => service.id === phoneBooking.serviceId);
   const walkInService = services.find((service: any) => service.id === walkIn.serviceId);
   const currency = data?.settings?.currency ?? "BDT";
-  const activeVisits = data?.visits?.filter((visit: any) => !visit.checkOutAt) ?? [];
+  const activeVisits = data?.activeVisits ?? [];
+  const unpaidVisits = data?.unpaidVisits ?? [];
   const visibleTabs = isAdmin ? tabs : tabs.filter((item) => item.key === "bookings" || item.key === "floor");
   const analytics = data?.analytics;
   const maxRevenue = Math.max(1, ...(analytics?.dailyRevenue?.map((row: any) => row.revenue) ?? [0]));
@@ -148,6 +157,7 @@ export default function AdminDashboard() {
         {notice && <div className={`admin-notice ${notice.tone === "error" ? "error" : ""}`} role={notice.tone === "error" ? "alert" : "status"}>{notice.text}</div>}
 
         {isAdmin && tab === "overview" && <div className="admin-content">
+          {(data?.outstanding?.count ?? 0) > 0 && <div className="outstanding-banner" role="status"><span><strong>{money(data.outstanding.total, currency)} outstanding</strong> across {data.outstanding.count} unpaid {data.outstanding.count === 1 ? "bill" : "bills"}{data.outstanding.oldestCheckOutAt ? `, oldest from ${billedAtLabel(data.outstanding.oldestCheckOutAt, settings?.timeZone)}` : ""}.</span><button className="text-action" onClick={() => setTab("floor")}>Collect payments <span>↗</span></button></div>}
           <div className="metric-strip">
             <article><span>Revenue this week</span><strong>{money(analytics?.totalRevenue ?? 0, currency)}</strong><small>Completed visit bills</small></article>
             <article><span>Guests today</span><strong>{analytics?.visitsToday ?? 0}</strong><small>{analytics?.activeVisits ?? 0} currently playing</small></article>
@@ -199,7 +209,7 @@ export default function AdminDashboard() {
         {tab === "floor" && <div className="admin-content split-content">
           <section className="table-panel"><div className="panel-heading"><div><p className="eyebrow">Live check-ins</p><h2>On the floor</h2></div><span className="count-pill">{activeVisits.length} active</span></div>{activeVisits.length ? <div className="visit-list">{activeVisits.map((visit: any) => <article className="visit-row" key={visit.id}><div className="visit-identity"><span className="avatar-mark"><UserRound size={17} /></span><div><strong>{visit.name}</strong><small>{visit.serviceName} · {visit.units} units · {visit.partySize} players · in at {new Date(visit.checkInAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small></div></div><div className="visit-snacks">{visit.snackOrders.map((order: any) => <span key={order.id}>{order.quantity} × {order.snackName}</span>)}</div><div className="visit-actions"><select aria-label={`Add snack for ${visit.name}`} id={`snack-${visit.id}`} defaultValue=""><option value="" disabled>Snack…</option>{snacks.filter((item: any) => item.available).map((item: any) => <option value={item.id} key={item.id}>{item.name} · {money(item.price, currency)}</option>)}</select><button className="icon-action" title="Add selected snack" onClick={() => { const select = document.getElementById(`snack-${visit.id}`) as HTMLSelectElement; if (select.value) void run(addSnack, { visitId: visit.id, snackItemId: select.value, quantity: 1 }, "Snack added to the tab."); }}><Plus size={16} /></button><button className="button button-dark compact-button" onClick={() => void run(checkOut, { visitId: visit.id }, "Session billed. Collect payment at the counter.")}>Check out</button></div></article>)}</div> : <p className="empty-note">No active sessions. Check in a booking or start a walk-in.</p>}</section>
           <section className="form-panel"><div className="panel-heading"><div><p className="eyebrow">Walk-in</p><h2>Start a session</h2></div><Clock3 size={19} /></div><form className="stack-form" onSubmit={(event) => submit(checkIn, "Walk-in checked in.")(event, walkIn)}><label>Guest or group name<input required minLength={2} maxLength={80} value={walkIn.name} onChange={(event) => setWalkIn({ ...walkIn, name: event.target.value })} /></label><label>Phone<input type="tel" maxLength={32} value={walkIn.phone} onChange={(event) => setWalkIn({ ...walkIn, phone: event.target.value })} /></label><label>Service<select required value={walkIn.serviceId} onChange={(event) => setWalkIn({ ...walkIn, serviceId: event.target.value, units: 1 })}>{services.filter((service: any) => service.active).map((service: any) => <option value={service.id} key={service.id}>{service.name} · {money(service.price, currency)}</option>)}</select></label><div className="form-two"><label>Players<input type="number" min="1" max={data?.settings?.capacity ?? 32} required value={walkIn.partySize} onChange={(event) => setWalkIn({ ...walkIn, partySize: Number(event.target.value) })} /></label><label>Service units<select value={walkIn.units} onChange={(event) => setWalkIn({ ...walkIn, units: Number(event.target.value) })}>{Array.from({ length: Math.max(1, Math.min(20, Number(walkInService?.capacity ?? 1))) }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}</select></label></div><button className="button button-primary" type="submit"><Check size={16} /> Check in now</button></form></section>
-          <section className="table-panel bills-panel"><div className="panel-heading"><div><p className="eyebrow">Ready at the counter</p><h2>Unpaid bills</h2></div></div><div className="bill-list">{(data?.visits ?? []).filter((visit: any) => visit.checkOutAt && visit.payment !== "PAID").map((visit: any) => <div className="bill-row" key={visit.id}><div><strong>{visit.name} · {visit.serviceName}</strong><small>{visit.billedHours} hr · {visit.units} units · {visit.partySize} players</small></div><strong>{money(visit.billTotal, currency)}</strong><button className="button button-primary compact-button" onClick={() => void run(markPaid, { visitId: visit.id }, "Payment recorded.")}>Paid</button></div>)}{!(data?.visits ?? []).some((visit: any) => visit.checkOutAt && visit.payment !== "PAID") && <p className="empty-note">No unpaid bills.</p>}</div></section>
+          <section className="table-panel bills-panel"><div className="panel-heading"><div><p className="eyebrow">Ready at the counter</p><h2>Unpaid bills</h2></div>{unpaidVisits.length > 0 && <span className="count-pill">{unpaidVisits.length} · {money(data?.outstanding?.total ?? 0, currency)}</span>}</div><div className="bill-list">{unpaidVisits.map((visit: any) => <div className="bill-row" key={visit.id}><div><strong>{visit.name} · {visit.serviceName}</strong><small>{visit.billedHours} hr · {visit.units} units · {visit.partySize} players · out {billedAtLabel(visit.checkOutAt, settings?.timeZone)}</small></div><strong>{money(visit.billTotal, currency)}</strong><button className="button button-primary compact-button" onClick={() => void run(markPaid, { visitId: visit.id }, "Payment recorded.")}>Paid</button></div>)}{!unpaidVisits.length && <p className="empty-note">No unpaid bills.</p>}</div></section>
         </div>}
 
         {isAdmin && tab === "setup" && settings && <div className="admin-content setup-layout">

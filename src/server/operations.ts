@@ -307,6 +307,16 @@ export const getAvailableSlots = async (args: any, context: any) => {
 
 export const createBooking = async (args: any, context: any) => createBookingRecord(args, context, "ONLINE");
 
+// Decimal columns arrive as Prisma.Decimal; the client expects plain numbers.
+const presentVisit = (visit: any) => ({
+  ...visit,
+  serviceRate: asNumber(visit.serviceRate),
+  serviceSubtotal: visit.serviceSubtotal == null ? null : asNumber(visit.serviceSubtotal),
+  snackSubtotal: visit.snackSubtotal == null ? null : asNumber(visit.snackSubtotal),
+  billTotal: visit.billTotal == null ? null : asNumber(visit.billTotal),
+  snackOrders: (visit.snackOrders ?? []).map((order: any) => ({ ...order, unitPrice: asNumber(order.unitPrice) })),
+});
+
 export const getAdminOverview = async (_args: unknown, context: any) => {
   requireStaff(context);
   const isAdmin = context.user.role === "ADMIN";
@@ -315,7 +325,7 @@ export const getAdminOverview = async (_args: unknown, context: any) => {
   const today = dayFromKey(todayKey);
   const weekStart = new Date(today);
   weekStart.setUTCDate(weekStart.getUTCDate() - 6);
-  const [bookings, visits, savedSnacks, savedServices] = await Promise.all([
+  const [bookings, visits, savedSnacks, savedServices, floorVisits, unpaidBills] = await Promise.all([
     context.entities.Booking.findMany({
       where: { bookingDay: { gte: today }, status: { not: "CANCELLED" } },
       orderBy: [{ bookingDay: "asc" }, { startTime: "asc" }],
@@ -329,6 +339,10 @@ export const getAdminOverview = async (_args: unknown, context: any) => {
     }),
     context.entities.SnackItem.findMany({ orderBy: { category: "asc" } }),
     context.entities.CafeService.findMany({ orderBy: [{ category: "asc" }, { name: "asc" }] }),
+    // The floor and the unpaid ledger ignore the 7-day reporting window: a forgotten session or an old
+    // unpaid bill must stay visible until someone deals with it (Q18, F-03).
+    context.entities.Visit.findMany({ where: { checkOutAt: null }, orderBy: { checkInAt: "asc" }, include: { snackOrders: true } }),
+    context.entities.Visit.findMany({ where: { checkOutAt: { not: null }, payment: "UNPAID" }, orderBy: { checkOutAt: "asc" }, include: { snackOrders: true } }),
   ]);
   const completed = visits.filter((visit: any) => visit.checkOutAt && visit.billTotal != null);
   const totalRevenue = completed.reduce((sum: number, visit: any) => sum + asNumber(visit.billTotal), 0);
@@ -341,7 +355,6 @@ export const getAdminOverview = async (_args: unknown, context: any) => {
       .reduce((sum: number, visit: any) => sum + asNumber(visit.billTotal), 0);
     return { date: key, revenue };
   });
-  const activeVisits = visits.filter((visit: any) => !visit.checkOutAt);
   const serviceTotals = new Map<string, { serviceName: string; visits: number; sales: number }>();
   const serviceHours = new Map<string, { serviceName: string; hour: string; visits: number; sales: number }>();
   for (const visit of visits) {
@@ -372,14 +385,14 @@ export const getAdminOverview = async (_args: unknown, context: any) => {
   return {
     settings,
     bookings: bookings.slice(0, 50).map((booking: any) => ({ ...booking, visit: booking.visit ?? null })),
-    visits: visits.slice(0, 40).map((visit: any) => ({
-      ...visit,
-      serviceRate: asNumber(visit.serviceRate),
-      serviceSubtotal: visit.serviceSubtotal == null ? null : asNumber(visit.serviceSubtotal),
-      snackSubtotal: visit.snackSubtotal == null ? null : asNumber(visit.snackSubtotal),
-      billTotal: visit.billTotal == null ? null : asNumber(visit.billTotal),
-      snackOrders: visit.snackOrders.map((order: any) => ({ ...order, unitPrice: asNumber(order.unitPrice) })),
-    })),
+    visits: visits.slice(0, 40).map(presentVisit),
+    activeVisits: floorVisits.map(presentVisit),
+    unpaidVisits: unpaidBills.map(presentVisit),
+    outstanding: {
+      count: unpaidBills.length,
+      total: unpaidBills.reduce((sum: number, visit: any) => sum + asNumber(visit.billTotal), 0),
+      oldestCheckOutAt: unpaidBills[0]?.checkOutAt ?? null,
+    },
     snacks: savedSnacks.length
       ? savedSnacks.map((snack: any) => ({ ...snack, price: asNumber(snack.price) }))
       : DEFAULT_SNACKS,
@@ -389,7 +402,7 @@ export const getAdminOverview = async (_args: unknown, context: any) => {
       visitsThisWeek: isAdmin ? visits.length : null,
       bookingsToday: bookingsToday.length,
       visitsToday: visitsToday.length,
-      activeVisits: activeVisits.length,
+      activeVisits: floorVisits.length,
       averageSpend: isAdmin && completed.length ? totalRevenue / completed.length : null,
       dailyRevenue: isAdmin ? dailyRevenue : [],
       topSnacks: isAdmin ? [...snackCounts.values()].sort((a, b) => b.quantity - a.quantity).slice(0, 5) : [],

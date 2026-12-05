@@ -1,1 +1,5 @@
 .stack-form textarea{width:100%;padding:10px 11px;border:1px solid var(--line);border-radius:3px;background:#fff;color:var(--ink);font:500 13px/1.45 'DM Sans',sans-serif;resize:vertical}.setup-section-title{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding-top:12px;border-top:1px solid var(--line)}.setup-section-title .eyebrow{margin:0;color:var(--blue)}.setup-section-title span{color:var(--muted);font-size:9px}@media(max-width:650px){.setup-section-title{display:grid;gap:4px}}
+
+/* Unpaid bills banner on the overview (T-05) */
+.outstanding-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;padding:12px 16px;border:1px solid #f0d7a8;border-left:4px solid #eea34d;background:#fff6e6;color:#5f4413;font-size:13px}
+.outstanding-banner strong{color:#3d2a07}

@@ -6,7 +6,7 @@ Compared against what the README advertises and what a gaming-cafe booking and P
 |---|---|---|---|
 | F-01 | **Password change and admin password reset** | None. Recovery depends on SMTP, which isn't configured | P1 |
 | F-02 | **Team / user management** (list users, change role, deactivate) | Roles come only from the signup allowlist | P1 |
-| F-03 | **Unpaid bills ledger** (all outstanding bills, not just the last 7 days) | Older unpaid bills disappear (Q18) | P1 |
+| F-03 | **Unpaid bills ledger** (all outstanding bills, not just the last 7 days) | **Done (T-05):** floor and unpaid ledger have no date window; overview shows the outstanding total | P1 |
 | F-04 | **Audit log / activity feed** | None | P1 |
 | F-05 | **Customer accounts that do something** | The CUSTOMER role exists, but bookings aren't linked to users; no "My bookings", no cancel or reschedule | P2 |
 | F-06 | **Booking confirmation** (email or SMS) and lookup by reference | The booking page shows an 8-character reference that nothing can look up | P2 |
