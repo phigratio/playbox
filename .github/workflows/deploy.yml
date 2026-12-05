@@ -26,9 +26,9 @@ jobs:
           node-version: "24.22.1"
           cache: npm
 
-      - name: Install Wasp 0.21.1
+      - name: Install Wasp 0.22.0
         run: |
-          npm install --global @wasp.sh/wasp-cli@0.21.1
+          npm install --global @wasp.sh/wasp-cli@0.22.0
           wasp version
 
       - name: Build backend and frontend

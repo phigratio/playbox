@@ -147,3 +147,7 @@
 - **The `.wasp/build` directory is gone; everything is in `.wasp/out`:** `docker-compose.yml` api build context is `./.wasp/out` (Wasp's generated `Dockerfile` and `.dockerignore` live there); `Dockerfile.web` copies `.wasp/out/web-app/build`; the root `.dockerignore` lets only `.wasp/out/web-app/build` into the web image context; CI installs `@wasp.sh/wasp-cli@0.21.1`, packages `.wasp/out` (excluding node_modules, 688 KB), and the VPS step clears both old directories before extracting.
 - **Verified:** `npm run build`; smoke and probes. The production stack was built from a CI-style tarball extracted into a clean directory: api healthy, seed OK, `nginx -t` OK, SPA fallback OK. race, team, rate-limit, spam, and capacity checks and e2e 29/29 all pass against those containers. `wasp start` dev also works.
 - **`npm audit`:** 13 → **6** findings (1 moderate, 5 high). The critical dev-only vitest/tinypool and the react-router advisories are gone. Remaining: nodemailer, zod (Wasp SDK), morgan (server), and semver via nodemon (dev). The next Wasp steps target these.
+
+## T-08 step 2: Wasp 0.21.1 → 0.22.0 (2026-12-06)
+- `version: "^0.22.0"`; CI installs `@wasp.sh/wasp-cli@0.22.0`. The favicon `<link … />` in `app.head` was already self-closing. There are no env-validation schemas affected by Zod 4. The generated server image moves to `node:22.22.2-alpine3.23`.
+- **Verified** with the production-path script (CI-style tarball → clean compose stack → seed → every suite): all pass, e2e 29/29. `npm audit`: 6 → **5**.

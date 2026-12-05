@@ -14,7 +14,7 @@
 | S-03 | **High** | No brute-force protection on login, signup, or password reset | **Fixed in app** (T-06): per-IP limits and per-account lockout; nginx template still pending on the VPS |
 | S-04 | Medium | Unauthenticated online booking with no throttling or per-phone cap, so capacity can be filled by a script (booking denial of service) | **Fixed** (T-06 per-IP limit, T-09 per-phone cap, bulk cancel, optional Turnstile) |
 | S-05 | Medium | Booking race condition (check-then-insert without a lock) allows overbooking | **Fixed** (T-04) |
-| S-06 | Medium | Vulnerable dependency tree from Wasp 0.20.2 (nodemailer, react-router, zod, express-side libraries, dev-only critical vitest/tinypool) | **In progress** (T-08): Wasp 0.21.1, 13 → 6 findings |
+| S-06 | Medium | Vulnerable dependency tree from Wasp 0.20.2 (nodemailer, react-router, zod, express-side libraries, dev-only critical vitest/tinypool) | **In progress** (T-08): Wasp 0.22.0, 13 → 5 findings |
 | S-07 | Medium | No audit trail for staff/admin actions (cancellations, payments, price changes) | **Fixed** (T-07) |
 | S-08 | Medium | Web app missing CSP, anti-framing, and HSTS; nginx `add_header` inheritance bug dropped headers on all JS/CSS | Fixed (needs deploy) |
 | S-09 | Medium | Roles only assigned at signup from an env allowlist; no demotion, user management, or deactivation | **Fixed** (T-03) |
