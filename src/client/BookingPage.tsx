@@ -36,6 +36,7 @@ export default function BookingPage() {
   const submitBooking = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setNotice("");
+    setReference("");
     try {
       const result = await book({ name, phone, date, startTime: selectedTime, partySize, serviceId, units });
       setReference(result.id.slice(0, 8).toUpperCase());
@@ -70,8 +71,8 @@ export default function BookingPage() {
           </div>
           <div className="form-heading customer-details-heading"><span>02</span><div><h2>Your details</h2><p>We’ll keep the spot under your name.</p></div></div>
           <div className="booking-fields">
-            <label>Your name<input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" minLength={2} required placeholder="Name for the booking" /></label>
-            <label>Phone number<input value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" type="tel" minLength={6} required placeholder="Best number to reach you" /></label>
+            <label>Your name<input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" minLength={2} maxLength={80} required placeholder="Name for the booking" /></label>
+            <label>Phone number<input value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" type="tel" minLength={6} maxLength={32} required placeholder="Best number to reach you" /></label>
           </div>
           {notice && <p className={`booking-notice ${reference ? "success" : "error"}`} role="status">{reference && <Check size={17} />} {notice}{reference && <strong> Ref {reference}</strong>}</p>}
           <button className="button button-primary submit-booking" type="submit" disabled={!selectedTime || !availability.data?.slots?.some((slot: any) => slot.startTime === selectedTime)}>{reference ? "Book another slot" : "Confirm booking"}<ArrowUpRight size={17} /></button>

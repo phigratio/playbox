@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24.22.1"
           cache: npm
@@ -43,7 +43,7 @@ jobs:
         run: tar -czf playbox-deploy.tar.gz .wasp/build docker-compose.yml Dockerfile.web .dockerignore deploy
 
       - name: Upload bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: playbox-deploy
           path: playbox-deploy.tar.gz
@@ -72,24 +72,25 @@ jobs:
 
       - name: Download bundle
         if: ${{ steps.ssh-key.outputs.ready == 'true' }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: playbox-deploy
 
       - name: Upload bundle to VPS
         if: ${{ steps.ssh-key.outputs.ready == 'true' }}
-        uses: appleboy/scp-action@v0.1.7
+        uses: appleboy/scp-action@917f8b81dfc1ccd331fef9e2d61bdc6c8be94634 # v0.1.7
         with:
           host: ${{ vars.PLAYBOX_VPS_HOST || '72.62.247.199' }}
           username: ${{ vars.PLAYBOX_VPS_USER || 'astareoadmin' }}
           key: ${{ secrets.PLAYBOX_SSH_PRIVATE_KEY }}
           passphrase: ${{ secrets.PLAYBOX_SSH_PASSPHRASE }}
+          fingerprint: ${{ secrets.PLAYBOX_SSH_FINGERPRINT }}
           source: playbox-deploy.tar.gz
           target: /tmp
 
       - name: Deploy and seed database
         if: ${{ steps.ssh-key.outputs.ready == 'true' }}
-        uses: appleboy/ssh-action@v1.2.0
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         env:
           PLAYBOX_WEB_URL: ${{ vars.PLAYBOX_WEB_URL || 'https://playbox.72.62.247.199.nip.io' }}
           PLAYBOX_API_URL: ${{ vars.PLAYBOX_API_URL || 'https://playbox.72.62.247.199.nip.io' }}
@@ -98,6 +99,7 @@ jobs:
           username: ${{ vars.PLAYBOX_VPS_USER || 'astareoadmin' }}
           key: ${{ secrets.PLAYBOX_SSH_PRIVATE_KEY }}
           passphrase: ${{ secrets.PLAYBOX_SSH_PASSPHRASE }}
+          fingerprint: ${{ secrets.PLAYBOX_SSH_FINGERPRINT }}
           command_timeout: 30m
           envs: PLAYBOX_WEB_URL,PLAYBOX_API_URL
           script: |
@@ -166,5 +168,19 @@ jobs:
             fi
 
             docker compose --env-file .env.production exec -T -e WASP_DB_SEED_NAME=seedPlaybox api node -r dotenv/config bundle/dbSeed.js
+            # Demo accounts are created once; later deploys must not re-create or re-promote them.
+            sed -i "s|^PLAYBOX_SEED_USERS=true|PLAYBOX_SEED_USERS=false|" .env.production
+            if [ -f INITIAL_CREDENTIALS.txt ]; then
+              echo "::warning::INITIAL_CREDENTIALS.txt still exists on the VPS. Rotate the demo passwords and delete it."
+            fi
+
+            # Fail the deploy if any Playbox container port is published beyond localhost.
+            for container in playbox-web playbox-api playbox-db; do
+              if docker port "$container" 2>/dev/null | grep -Ev '127\.0\.0\.1:|\[::1\]:' | grep -q .; then
+                docker port "$container"
+                echo "::error::$container publishes a port on a public interface."
+                exit 1
+              fi
+            done
             curl -fsS http://127.0.0.1:8098/ >/dev/null
             docker compose --env-file .env.production ps

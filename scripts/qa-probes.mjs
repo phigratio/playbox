@@ -1,0 +1,87 @@
+// QA regression probes for src/server/operations.ts using an in-memory entity layer.
+// Run: node --experimental-strip-types scripts/qa-probes.mjs   (needs the Wasp SDK built, like test:api)
+// "DEFECT" = known defect still present; "ok" = fixed / control passed. See reports/03-qa-report.md.
+// Each probe returns true when the *defect* is present (i.e. bad input accepted / bug reproduced).
+const repo = new URL("..", import.meta.url);
+const ops = await import(new URL("src/server/operations.ts", repo).href);
+
+const dhakaKey = (offsetDays = 0) => {
+  const p = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const d = new Date(`${p.find((x) => x.type === "year").value}-${p.find((x) => x.type === "month").value}-${p.find((x) => x.type === "day").value}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
+};
+const tomorrow = dhakaKey(1);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function makeDb({ latency = 0 } = {}) {
+  const db = {
+    settings: { id: "default", brandName: "PLAYBOX", timeZone: "Asia/Dhaka", currency: "BDT", openingTime: "12:00", closingTime: "23:00", openDays: "0,1,2,3,4,5,6", slotMinutes: 60, capacity: 32, phone: "" },
+    services: [{ id: "default-ps5", name: "PS5 station", billingUnit: "HOURLY", price: 250, durationMinutes: 60, capacity: 1, active: true }],
+    bookings: [], visits: [], snacks: [], orders: [], writes: [],
+  };
+  const wait = () => (latency ? sleep(latency) : undefined);
+  const matchDate = (value, cond) => !cond || (cond.gte ? value >= cond.gte : true);
+  const entities = {
+    CafeSettings: {
+      findUnique: async () => db.settings,
+      upsert: async ({ update }) => { Object.assign(db.settings, update); db.writes.push("settings"); return db.settings; },
+    },
+    CafeService: {
+      findMany: async () => db.services,
+      findUnique: async ({ where }) => db.services.find((s) => s.id === where.id) ?? null,
+      upsert: async ({ create }) => { db.services.push(create); db.writes.push(`service-upsert:${create.id}`); return create; },
+      create: async ({ data }) => { const s = { id: `svc-${db.services.length}`, ...data }; db.services.push(s); return s; },
+    },
+    Booking: {
+      findMany: async ({ where }) => { await wait(); return db.bookings.filter((b) => (!where.serviceId || b.serviceId === where.serviceId) && (!where.bookingDay || (where.bookingDay instanceof Date ? +b.bookingDay === +where.bookingDay : matchDate(b.bookingDay, where.bookingDay))) && b.status !== "CANCELLED"); },
+      findUnique: async ({ where }) => { const b = db.bookings.find((x) => x.id === where.id); return b ? { ...b, visit: db.visits.find((v) => v.bookingId === b.id) ?? null } : null; },
+      create: async ({ data }) => { await wait(); const b = { id: `bk-${db.bookings.length + 1}`, status: "CONFIRMED", ...data }; db.bookings.push(b); return b; },
+      update: async ({ where, data }) => Object.assign(db.bookings.find((b) => b.id === where.id), data),
+    },
+    Visit: {
+      findMany: async ({ where }) => db.visits.filter((v) => (where.serviceId ? v.serviceId === where.serviceId : true) && (where.checkOutAt === null ? !v.checkOutAt : true) && matchDate(v.checkInAt, where.checkInAt)).map((v) => ({ ...v, snackOrders: db.orders.filter((o) => o.visitId === v.id) })),
+      findUnique: async ({ where }) => { const v = db.visits.find((x) => x.id === where.id); return v ? { ...v, snackOrders: db.orders.filter((o) => o.visitId === v.id) } : null; },
+      create: async ({ data }) => { const v = { id: `v-${db.visits.length + 1}`, checkInAt: new Date(), checkOutAt: null, payment: "UNPAID", ...data }; db.visits.push(v); return v; },
+      update: async ({ where, data }) => Object.assign(db.visits.find((v) => v.id === where.id), data),
+    },
+    SnackItem: { findMany: async () => db.snacks, findUnique: async () => null, create: async ({ data }) => data },
+    SnackOrder: { create: async ({ data }) => { db.orders.push(data); return data; } },
+  };
+  return { db, anon: { user: null, entities }, staff: { user: { role: "STAFF" }, entities }, admin: { user: { role: "ADMIN" }, entities } };
+}
+
+const base = { name: "QA Guest", phone: "+8801700000000", date: tomorrow, startTime: "12:00", partySize: 2, serviceId: "default-ps5", units: 1 };
+const accepted = async (fn) => { try { await fn(); return true; } catch { return false; } };
+const settingsArgs = { brandName: "PLAYBOX", heroTitleLine1: "a", heroTitleLine2: "b", heroBody: "c", heroImageUrl: "https://example.com/x.jpg", openingTime: "12:00", closingTime: "23:00", openDays: "0,1,2,3,4,5,6", slotMinutes: 60, capacity: 32, timeZone: "Asia/Dhaka", currency: "BDT", phone: "" };
+
+const probes = {
+  "Q01 startTime '12:60' accepted (invalid minute)": async () => { const { anon, db } = makeDb(); const ok = await accepted(() => ops.createBooking({ ...base, startTime: "12:60" }, anon)); return ok && db.bookings[0]?.startTime === "12:60"; },
+  "Q02 booking for a past date accepted": async () => { const { anon } = makeDb(); return accepted(() => ops.createBooking({ ...base, date: dhakaKey(-30) }, anon)); },
+  "Q03 booking 900+ years ahead accepted": async () => { const { anon } = makeDb(); return accepted(() => ops.createBooking({ ...base, date: "2999-01-01" }, anon)); },
+  "Q04 10,000-char name / notes accepted": async () => { const { anon } = makeDb(); return accepted(() => ops.createBooking({ ...base, name: "x".repeat(10000), notes: "y".repeat(10000) }, anon)); },
+  "Q05 non-numeric phone 'abcdef' accepted": async () => { const { anon } = makeDb(); return accepted(() => ops.createBooking({ ...base, phone: "abcdef" }, anon)); },
+  "Q06 slot query with units=1.5 accepted silently": async () => { const { anon } = makeDb(); return accepted(() => ops.getAvailableSlots({ date: tomorrow, partySize: 1, serviceId: "default-ps5", units: 1.5 }, anon)); },
+  "Q07 currency 'ZZZZ' saved (crashes Intl.NumberFormat on every page)": async () => { const { admin } = makeDb(); const ok = await accepted(() => ops.updateCafeSettings({ ...settingsArgs, currency: "ZZZZ" }, admin)); let crashes = false; try { new Intl.NumberFormat("en-BD", { style: "currency", currency: "ZZZZ" }); } catch { crashes = true; } return ok && crashes; },
+  "Q08 opening time '09:75' accepted": async () => { const { admin } = makeDb(); return accepted(() => ops.updateCafeSettings({ ...settingsArgs, openingTime: "09:75" }, admin)); },
+  "Q09 5,000-char settings phone accepted": async () => { const { admin } = makeDb(); return accepted(() => ops.updateCafeSettings({ ...settingsArgs, phone: "1".repeat(5000) }, admin)); },
+  "Q10 concurrent bookings overbook a 1-unit service": async () => { const { anon, db } = makeDb({ latency: 20 }); await Promise.allSettled([ops.createBooking(base, anon), ops.createBooking({ ...base, name: "Other" }, anon)]); return db.bookings.length > 1; },
+  "Q11 walk-in seated on a unit booked for the next slot": async () => { const { anon, staff, db } = makeDb(); await ops.createBooking({ ...base, date: dhakaKey(0), startTime: "22:00" }, anon).catch(() => {}); if (!db.bookings.length) db.bookings.push({ id: "bk-x", serviceId: "default-ps5", bookingDay: new Date(`${dhakaKey(0)}T00:00:00Z`), startTime: "22:00", durationMinutes: 60, units: 1, status: "CONFIRMED" }); return accepted(() => ops.checkInGuest({ name: "Walk in", partySize: 1, serviceId: "default-ps5", units: 1 }, staff)); },
+  "Q12 online slots ignore guests already on the floor": async () => { const { anon, staff } = makeDb(); await ops.checkInGuest({ name: "Walk in", partySize: 1, serviceId: "default-ps5", units: 1 }, staff); const r = await ops.getAvailableSlots({ date: dhakaKey(0), partySize: 1, serviceId: "default-ps5", units: 1 }, anon); return r.slots.length > 0 && r.slots.every((s) => s.spotsLeft === 1); },
+  "Q13 'player capacity' only limits one group (2x32 players same slot ok)": async () => { const { anon, db } = makeDb(); db.services[0].capacity = 4; await ops.createBooking({ ...base, partySize: 32 }, anon); return accepted(() => ops.createBooking({ ...base, partySize: 32, name: "Second" }, anon)); },
+  "Q14 61-minute hourly session billed as 2 hours": async () => { const { staff, db } = makeDb(); db.visits.push({ id: "v1", serviceRate: 100, billingUnit: "HOURLY", units: 1, checkInAt: new Date(Date.now() - 61 * 60000), checkOutAt: null }); const r = await ops.checkOutGuest({ visitId: "v1" }, staff); return r.billedHours === 2; },
+  "Q15 booking for another day can be checked in today": async () => { const { anon, staff } = makeDb(); const b = await ops.createBooking({ ...base, date: dhakaKey(5) }, anon); return accepted(() => ops.checkInGuest({ bookingId: b.id }, staff)); },
+  "Q16 paying an already-paid visit overwrites paidAt": async () => { const { staff, db } = makeDb(); db.visits.push({ id: "v1", checkOutAt: new Date(), billTotal: 100, payment: "PAID", paidAt: new Date(0) }); await ops.markVisitPaid({ visitId: "v1" }, staff).catch(() => {}); return +db.visits[0].paidAt !== 0; },
+  "Q17 anonymous slot query writes to DB (upserts default service)": async () => { const { anon, db } = makeDb(); db.services = []; await ops.getAvailableSlots({ date: tomorrow, partySize: 1, serviceId: "default-pool", units: 1 }, anon).catch(() => {}); return db.writes.some((w) => w.startsWith("service-upsert")); },
+  "Q18 unpaid bill older than 7 days hidden from staff console": async () => { const { staff, db } = makeDb(); db.visits.push({ id: "old", serviceName: "PS5", checkInAt: new Date(Date.now() - 9 * 864e5), checkOutAt: new Date(Date.now() - 9 * 864e5), billTotal: 500, payment: "UNPAID" }); const r = await ops.getAdminOverview(undefined, staff); return !r.visits.some((v) => v.id === "old"); },
+  "Q19 customer role blocked from staff console (control)": async () => { const { db, ...c } = makeDb(); return accepted(() => ops.getAdminOverview(undefined, { ...c.anon, user: { role: "CUSTOMER" } })); },
+  "Q20 staff blocked from admin settings (control)": async () => { const { staff } = makeDb(); return accepted(() => ops.updateCafeSettings(settingsArgs, staff)); },
+};
+
+const results = [];
+for (const [name, probe] of Object.entries(probes)) {
+  let defect;
+  try { defect = await probe(); } catch (error) { defect = `probe error: ${error.message}`; }
+  results.push({ probe: name, defect });
+  console.log(`${defect === true ? "DEFECT " : defect === false ? "ok     " : "ERROR  "} ${name}${typeof defect === "string" ? ` (${defect})` : ""}`);
+}

@@ -32,8 +32,27 @@ const DEFAULT_SERVICES = [
   { id: "default-pc", name: "PC gaming", category: "PC", description: "High-performance PC seats.", billingUnit: "HOURLY", price: 180, durationMinutes: 60, capacity: 12, active: true },
 ];
 
+const MAX_BOOKING_DAYS_AHEAD = 90;
+const LIMITS = { name: 80, phone: 32, notes: 500 };
+const PHONE_PATTERN = /^\+?[\d\s\-().]+$/;
+
 const asNumber = (value: unknown) => Number(value ?? 0);
 const dayFromKey = (key: string) => new Date(`${key}T00:00:00.000Z`);
+// Strict 24-hour "HH:MM" parser; returns minutes since midnight or null.
+const parseClock = (value: string) => {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+};
+const isValidPhone = (phone: string) => phone.length <= LIMITS.phone && PHONE_PATTERN.test(phone) && phone.replace(/\D/g, "").length >= 6;
+const isSupportedCurrency = (code: string) => {
+  if (!/^[A-Z]{3}$/.test(code)) return false;
+  try {
+    new Intl.NumberFormat("en", { style: "currency", currency: code });
+    return true;
+  } catch {
+    return false;
+  }
+};
 const toClock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 const dateKeyInZone = (date: Date, timeZone: string) => {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
@@ -60,11 +79,16 @@ async function getSettings(context: any) {
   return settings ?? DEFAULT_SETTINGS;
 }
 
-async function getService(context: any, serviceId: string, allowInactive = false) {
+// persistStarter=false keeps read-only callers (public queries) from writing to the database.
+async function getService(context: any, serviceId: string, allowInactive = false, persistStarter = true) {
   let service = await context.entities.CafeService.findUnique({ where: { id: serviceId } });
   if (!service) {
     const starter = DEFAULT_SERVICES.find((item) => item.id === serviceId);
-    if (starter) service = await context.entities.CafeService.upsert({ where: { id: starter.id }, create: starter, update: {} });
+    if (starter) {
+      service = persistStarter
+        ? await context.entities.CafeService.upsert({ where: { id: starter.id }, create: starter, update: {} })
+        : starter;
+    }
   }
   if (!service || (!allowInactive && !service.active)) throw new HttpError(404, "That cafe service is not available.");
   return { ...service, price: asNumber(service.price) };
@@ -91,12 +115,23 @@ function validateDateAndParty(date: string, partySize: number) {
   }
 }
 
+// Bookings may only be made from today (cafe time) up to MAX_BOOKING_DAYS_AHEAD days out.
+function isWithinBookingWindow(date: string, timeZone: string) {
+  const todayKey = dateKeyInZone(new Date(), timeZone);
+  const lastDay = dayFromKey(todayKey);
+  lastDay.setUTCDate(lastDay.getUTCDate() + MAX_BOOKING_DAYS_AHEAD);
+  return date >= todayKey && date <= lastDay.toISOString().slice(0, 10);
+}
+
 async function findSlot(context: any, date: string, startTime: string, partySize: number, serviceId: string, units: number) {
   validateDateAndParty(date, partySize);
   const settings = await getSettings(context);
   if (partySize > Number(settings.capacity)) throw new HttpError(400, "This group is larger than the cafe's configured player limit.");
   const service = await getService(context, serviceId);
   if (!Number.isInteger(units) || units < 1 || units > service.capacity) throw new HttpError(400, "Choose a valid number of service units.");
+  if (!isWithinBookingWindow(date, settings.timeZone)) {
+    throw new HttpError(400, `Choose a date between today and ${MAX_BOOKING_DAYS_AHEAD} days from now.`);
+  }
   const day = dayFromKey(date);
   const dayKey = String(day.getUTCDay());
   if (!String(settings.openDays).split(",").includes(dayKey)) {
@@ -107,10 +142,9 @@ async function findSlot(context: any, date: string, startTime: string, partySize
   const [closeHour, closeMinute] = String(settings.closingTime).split(":").map(Number);
   const openAt = openHour * 60 + openMinute;
   const closeAt = closeHour * 60 + closeMinute;
-  const requestedAt = startTime.split(":").map(Number);
-  const requestedMinutes = requestedAt[0] * 60 + requestedAt[1];
+  const requestedMinutes = parseClock(startTime);
   const step = Math.max(15, Number(settings.slotMinutes));
-  if (!/^\d{2}:\d{2}$/.test(startTime) || requestedMinutes < openAt || requestedMinutes + service.durationMinutes > closeAt || (requestedMinutes - openAt) % step !== 0) {
+  if (requestedMinutes === null || requestedMinutes < openAt || requestedMinutes + service.durationMinutes > closeAt || (requestedMinutes - openAt) % step !== 0) {
     throw new HttpError(400, "That time is outside the available booking slots.");
   }
   if (date === dateKeyInZone(new Date(), settings.timeZone)) {
@@ -142,9 +176,11 @@ async function createBookingRecord(args: any, context: any, source: "ONLINE" | "
   const partySize = Number(args.partySize);
   const serviceId = String(args.serviceId ?? "default-ps5");
   const units = Number(args.units ?? 1);
-  if (name.length < 2 || phone.length < 6) {
+  const notes = args.notes ? String(args.notes).trim() : "";
+  if (name.length < 2 || name.length > LIMITS.name || !isValidPhone(phone)) {
     throw new HttpError(400, "Enter a name and a valid phone number.");
   }
+  if (notes.length > LIMITS.notes) throw new HttpError(400, `Notes must be ${LIMITS.notes} characters or fewer.`);
   const { day, service } = await findSlot(context, date, startTime, partySize, serviceId, units);
   return context.entities.Booking.create({
     data: {
@@ -160,7 +196,7 @@ async function createBookingRecord(args: any, context: any, source: "ONLINE" | "
       startTime,
       partySize,
       source,
-      notes: args.notes ? String(args.notes).trim() : null,
+      notes: notes || null,
     },
   });
 }
@@ -186,11 +222,12 @@ export const getAvailableSlots = async (args: any, context: any) => {
   const serviceId = String(args?.serviceId ?? "default-ps5");
   const units = Math.max(1, Number(args?.units ?? 1));
   validateDateAndParty(date, partySize);
+  if (!Number.isInteger(units)) throw new HttpError(400, "Choose a valid number of service units.");
   const settings = await getSettings(context);
   if (partySize > Number(settings.capacity)) throw new HttpError(400, "This group is larger than the cafe's configured player limit.");
-  const service = await getService(context, serviceId);
+  const service = await getService(context, serviceId, false, false);
   const day = dayFromKey(date);
-  if (!String(settings.openDays).split(",").includes(String(day.getUTCDay()))) {
+  if (!isWithinBookingWindow(date, settings.timeZone) || !String(settings.openDays).split(",").includes(String(day.getUTCDay()))) {
     return { settings, service, slots: [] };
   }
 
@@ -335,7 +372,9 @@ export const checkInGuest = async (args: any, context: any) => {
   const name = String(booking?.name ?? args.name ?? "").trim();
   const partySize = Number(booking?.partySize ?? args.partySize ?? 1);
   const units = Number(booking?.units ?? args.units ?? 1);
-  if (name.length < 2 || !Number.isInteger(partySize) || partySize < 1) throw new HttpError(400, "Enter a guest name and a valid player count.");
+  const walkInPhone = booking ? "" : String(args.phone ?? "").trim();
+  if (name.length < 2 || name.length > LIMITS.name || !Number.isInteger(partySize) || partySize < 1) throw new HttpError(400, "Enter a guest name and a valid player count.");
+  if (walkInPhone && !isValidPhone(walkInPhone)) throw new HttpError(400, "Enter a valid phone number or leave it blank.");
   if (!Number.isInteger(units) || units < 1 || units > Number(booking?.units ?? service?.capacity ?? 0)) throw new HttpError(400, "Choose a valid number of service units.");
   if (!booking) {
     const activeVisits = await context.entities.Visit.findMany({ where: { serviceId: service.id, checkOutAt: null } });
@@ -351,7 +390,7 @@ export const checkInGuest = async (args: any, context: any) => {
       units,
       bookingId: booking?.id ?? null,
       name,
-      phone: booking?.phone ?? String(args.phone ?? "").trim(),
+      phone: booking?.phone ?? walkInPhone,
       partySize,
     },
   });
@@ -401,6 +440,7 @@ export const markVisitPaid = async (args: any, context: any) => {
   requireStaff(context);
   const visit = await context.entities.Visit.findUnique({ where: { id: String(args.visitId) } });
   if (!visit || !visit.checkOutAt || visit.billTotal == null) throw new HttpError(400, "Check out this guest before recording payment.");
+  if (visit.payment === "PAID") throw new HttpError(409, "Payment for this visit was already recorded.");
   return context.entities.Visit.update({ where: { id: visit.id }, data: { payment: "PAID", paidAt: new Date() } });
 };
 
@@ -422,7 +462,13 @@ export const updateCafeSettings = async (args: any, context: any) => {
     address: String(args.address ?? "").trim().slice(0, 120),
     timeZone: String(args.timeZone ?? "Asia/Dhaka").trim().slice(0, 64),
   };
-  if (!/^\d{2}:\d{2}$/.test(openingTime) || !/^\d{2}:\d{2}$/.test(closingTime) || openingTime >= closingTime) throw new HttpError(400, "Opening and closing times are invalid.");
+  const currency = String(args.currency ?? "BDT").trim().toUpperCase();
+  const phone = String(args.phone ?? "").trim();
+  const openAt = parseClock(openingTime);
+  const closeAt = parseClock(closingTime);
+  if (openAt === null || closeAt === null || openAt >= closeAt) throw new HttpError(400, "Opening and closing times are invalid.");
+  if (!isSupportedCurrency(currency)) throw new HttpError(400, "Enter a three-letter ISO currency code, such as BDT.");
+  if (phone && !isValidPhone(phone)) throw new HttpError(400, "Enter a valid cafe phone number or leave it blank.");
   if (![30, 60, 90, 120].includes(slotMinutes) || !Number.isInteger(capacity) || capacity < 1 || capacity > 500 || !/^[0-6](,[0-6])*$/.test(openDays)) {
     throw new HttpError(400, "Check slot length, player capacity, and open days.");
   }
@@ -436,8 +482,8 @@ export const updateCafeSettings = async (args: any, context: any) => {
   }
   return context.entities.CafeSettings.upsert({
     where: { id: "default" },
-    create: { id: "default", ...content, openingTime, closingTime, slotMinutes, capacity, openDays, phone: String(args.phone ?? ""), currency: String(args.currency ?? "BDT").slice(0, 4) },
-    update: { ...content, openingTime, closingTime, slotMinutes, capacity, openDays, phone: String(args.phone ?? ""), currency: String(args.currency ?? "BDT").slice(0, 4) },
+    create: { id: "default", ...content, openingTime, closingTime, slotMinutes, capacity, openDays, phone, currency },
+    update: { ...content, openingTime, closingTime, slotMinutes, capacity, openDays, phone, currency },
   });
 };
 

@@ -12,3 +12,4 @@ INITIAL_CREDENTIALS.txt
 *.log
 uploads/
 coverage/
+.venv/

@@ -1,0 +1,41 @@
+# 06: Ordered to-do list
+
+The order is risk first: production exposure, then revenue and integrity, then security depth, then features, then polish. IDs are referenced from the other reports.
+
+## Now (owner and ops, no code)
+- [ ] **T-00a** Redeploy production so ports 8098/8099 bind to localhost only, and confirm from outside that both are closed (S-01).
+- [ ] **T-00b** Rotate all three demo passwords, then delete `INITIAL_CREDENTIALS.txt` on the VPS (S-02). Needs T-03, or a one-off script.
+- [ ] **T-00c** Apply the nginx rate-limit and `server_tokens off` changes to the live vhost by hand (S-03, S-16).
+- [ ] **T-00d** Add the `PLAYBOX_SSH_FINGERPRINT` GitHub secret (S-15).
+- [ ] **T-00e** Configure real SMTP and a verified sender in `main.wasp` (S-10).
+
+## Next (code, in this order)
+- [ ] **T-01** On Ubuntu: `wasp build`, `npm run test:api`, `scripts/qa-probes.mjs`, and a manual browser pass over every tab as Admin, Staff, and Customer. Fix anything the `Ares` changes broke.
+- [ ] **T-02** Merge `Ares` into `main` through a reviewed PR, then deploy (this ships the S-08/S-11–S-15 fixes and the S-01 CI guard).
+- [ ] **T-03** Users and passwords: password change, admin password reset, team tab, role change, deactivate (S-02, S-09, F-01, F-02).
+- [ ] **T-04** Atomic booking with a transaction and advisory lock (S-05, Q10).
+- [ ] **T-05** Unpaid bills ledger independent of the 7-day window (Q18, F-03).
+- [ ] **T-06** App-level login and booking rate limiting plus per-account lockout (S-03, S-04).
+- [ ] **T-07** Audit log model, writes from every staff/admin action, Activity tab (S-07, F-04).
+- [ ] **T-08** Upgrade Wasp 0.20.2 → 0.26.x, re-run the audit, add Dependabot (S-06).
+- [ ] **T-09** Booking anti-spam: per-phone cap, optional Turnstile (S-04).
+- [ ] **T-10** One capacity model covering walk-ins, bookings, and active visits (Q11, Q12, U19, F-13).
+- [ ] **T-11** Check-in only on the booking day; `NO_SHOW` status (Q15, F-10).
+- [ ] **T-12** UI fixes: reset forms after success, customer sign-out on `/admin`, accurate open-days text, confirm before check-out (U03–U05, U20).
+- [ ] **T-13** Booking views: date range, search, pagination, past bookings (U11, F-11).
+- [ ] **T-14** Venue-wide player capacity (Q13).
+- [ ] **T-15** Billing policy settings (grace period and increment), after confirming with the owner (Q14).
+- [ ] **T-16** Typed operations with zod validation; add `tsc` and the audit to CI; run CI on PRs (U15).
+- [ ] **T-17** Postgres backups and restore runbook; uptime and error monitoring (F-19, F-20).
+
+## Later (features and polish)
+- [ ] **T-18** Edit and archive services and snacks in the UI (F-07).
+- [ ] **T-19** Void snack lines, discounts, payment method, receipts (F-08, F-09).
+- [ ] **T-20** Customer accounts: link bookings, "My bookings", self-cancel (F-05).
+- [ ] **T-21** Booking confirmation by email or SMS; lookup by reference (F-06).
+- [ ] **T-22** Reports: date range, CSV export, daily cash-up (F-12).
+- [ ] **T-23** Enforce the full CSP; self-host fonts and the hero image (S-08, S-19).
+- [ ] **T-24** Variable booking length, overnight hours, holidays (F-14, F-15).
+- [ ] **T-25** Accessibility pass (font sizes, contrast, focus order), split `AdminDashboard.tsx`, un-minify CSS (U10, U16).
+- [ ] **T-26** Remove infrastructure details from the repo (S-17); Node version alignment (U17); remove dead code (U13, U14).
+- [ ] **T-27** Bangla localization (F-17); session timer and overtime alerts (F-16).

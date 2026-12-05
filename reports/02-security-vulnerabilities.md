@@ -1,0 +1,135 @@
+# 02: Security vulnerabilities and flaws
+
+**Scope:** every tracked file (server operations, auth config, client, Prisma schema and migrations, Docker, Nginx, GitHub Actions), `npm audit` of the lockfile, and **read-only** checks against the live deployment `playbox.72.62.247.199.nip.io` on 2026-12-06. Nothing on the live site was created, modified, or load-tested.
+
+**Severity scale:** Critical (exploitable now, severe impact) · High · Medium · Low · Info.
+**Status:** Fixed (on `Ares`) · Partial · Open · Manual (needs an action on the VPS or in GitHub).
+
+## Summary
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| S-01 | **High** | Production web and API reachable over plain HTTP on the public IP (ports 8098/8099), bypassing TLS and the proxy | Manual (redeploy); CI guard added |
+| S-02 | **High** | Demo Admin/Staff/Customer accounts live in production; passwords stored in plaintext on the VPS and shared in chat; no way to rotate them in the app | Partial (CI stops re-seeding); rotation Open |
+| S-03 | **High** | No brute-force protection on login, signup, or password reset | Partial (nginx template); app-level Open |
+| S-04 | Medium | Unauthenticated online booking with no throttling or per-phone cap, so capacity can be filled by a script (booking denial of service) | Partial |
+| S-05 | Medium | Booking race condition (check-then-insert without a lock) allows overbooking | Open |
+| S-06 | Medium | Vulnerable dependency tree from Wasp 0.20.2 (nodemailer, react-router, zod, express-side libraries, dev-only critical vitest/tinypool) | Open |
+| S-07 | Medium | No audit trail for staff/admin actions (cancellations, payments, price changes) | Open |
+| S-08 | Medium | Web app missing CSP, anti-framing, and HSTS; nginx `add_header` inheritance bug dropped headers on all JS/CSS | Fixed (needs deploy) |
+| S-09 | Medium | Roles only assigned at signup from an env allowlist; no demotion, user management, or deactivation | Open |
+| S-10 | Low | SMTP not configured in production, so email verification and password reset can't work | Manual |
+| S-11 | Low | Input-validation gaps: invalid times, past or far-future dates, unbounded name/notes/phone, junk phone values | Fixed |
+| S-12 | Low | Admin-saved invalid currency code crashes the landing, booking, and admin pages (stored DoS) | Fixed |
+| S-13 | Low | Anonymous slot query performs database writes (upserts default services) | Fixed |
+| S-14 | Low | Recording a payment twice silently overwrote `paidAt` | Fixed |
+| S-15 | Low | CI supply chain: actions referenced by mutable tags; SSH host key not verified | Fixed (fingerprint secret optional) |
+| S-16 | Low | Nginx version disclosure (`Server: nginx/1.24.0 (Ubuntu)`) | Fixed in templates; Manual on host |
+| S-17 | Low | Infrastructure details committed to the repo (VPS IP, SSH user, deploy path) | Open |
+| S-18 | Low | Session token kept in `localStorage` (Wasp default), so any XSS means account takeover | Mitigated (no XSS found; CSP report-only added) |
+| S-19 | Info | Third-party requests (Google Fonts, Unsplash) leak visitor IPs and add supply-chain surface | Open |
+| S-20 | Info | Default request body limit of 10 MB on the proxy for a JSON-only API | Fixed in template (1 MB) |
+
+### Controls verified as working (live)
+
+- Customer session calling `get-admin-overview` gets **403**; anonymous gets **401**. A staff session gets data with `totalRevenue: null` (revenue hidden from staff); an admin session gets full analytics.
+- Every staff/admin operation checks the role on the server (`requireStaff` / `requireAdmin`).
+- Login returns the same 401 for an unknown user and a wrong password, so there's no user enumeration through login.
+- CORS doesn't reflect foreign origins. The API sends Helmet headers (CSP, HSTS, XFO). Postgres port 5432 is not exposed. HTTP→HTTPS redirect is active on the domain.
+- Signup can't set `role`: `userSignupFields` computes it from the email allowlist only.
+- No XSS sinks: no `dangerouslySetInnerHTML`, and all user content is rendered as React text. The hero image URL is restricted to `https://`.
+
+---
+
+## Details
+
+### S-01: Plain-HTTP exposure of production (High)
+
+**Evidence:** From the internet, `http://72.62.247.199:8098/` returns 200 (web) and `http://72.62.247.199:8099/operations/get-public-cafe-data` returns 200 (API). `/auth/email/login` on 8099 accepts requests over cleartext HTTP.
+**Impact:** Passwords and session tokens can be sent unencrypted if anyone uses or is phished to those URLs. Any proxy-level control (rate limits, headers, IP logging) is bypassed.
+**Cause:** `docker-compose.yml` on `main` binds `127.0.0.1:8098/8099`, but the running containers predate that change. Deployment is skipped while the `PLAYBOX_SSH_PRIVATE_KEY` secret is missing. Docker-published ports also bypass UFW.
+**Fix:** Redeploy with the current compose file. CI now **fails the deploy** if any Playbox container publishes a non-loopback port. As defence in depth, add `DOCKER-USER` iptables rules or bind Docker's default IP to 127.0.0.1 (`"ip": "127.0.0.1"` in `/etc/docker/daemon.json`).
+
+### S-02: Demo accounts and credential handling (High)
+
+**Evidence:** The workflow creates `admin@example.com`, `staff@example.com`, and `guest@example.com` on first deploy (`PLAYBOX_SEED_USERS=true`) and writes their passwords to `~/projects/muqtu/playbox/INITIAL_CREDENTIALS.txt`. All three logins work on the live site. The passwords were shared in plaintext in a chat session. `example.com` can't receive mail and SMTP is a placeholder, so password reset can't be used to rotate them.
+**Impact:** Anyone holding the chat log or a copy of that file has full admin access to production (bookings with customer names and phone numbers, revenue, settings).
+**Fixed on `Ares`:** CI flips `PLAYBOX_SEED_USERS` to `false` after the first seed and warns while `INITIAL_CREDENTIALS.txt` exists.
+**Still needed:** (1) Implement password change and admin password reset (TODO T-03), or rotate with a one-off script using `updateAuthIdentityProviderData` from `wasp/server/auth`. (2) Create real owner and staff accounts on real mailboxes. (3) Delete or demote the demo accounts. (4) Delete `INITIAL_CREDENTIALS.txt`.
+
+### S-03: No brute-force protection (High)
+
+Wasp 0.20 has no login throttling, and nothing sits in front of `/auth/email/login`, `/auth/email/signup`, or `/auth/email/request-password-reset`.
+**Fixed in template:** `deploy/https-vhost.conf` now defines `limit_req_zone … zone=playbox_auth rate=10r/m` (burst 10) on `/auth/*`, with `/auth/me` exempt because it runs on every page load, and returns 429.
+**Manual step:** Certbot edits the installed vhost in place, so the workflow only copies the template on first install. On the VPS, copy the two `limit_req_zone` lines to the top of `/srv/infra/nginx/sites-available/playbox` and the `limit_req` lines into the `^~ /auth/` location of the **443** server block. Add the `location = /auth/me` block, then run `sudo nginx -t && sudo systemctl reload nginx`.
+**Still needed (app level, T-06):** A per-account lockout or exponential backoff in a Wasp `server.middlewareConfigFn`. Proxy throttling alone is bypassed while S-01 is open, and it can't detect distributed guessing against one account.
+
+### S-04: Booking spam / capacity DoS (Medium)
+
+`createBooking` is public, so any script can reserve every unit of every service for 90 days. **Partial fix:** strict validation and the 90-day window (S-11), plus the nginx `playbox_public_write` zone (20 req/min per IP) on `/operations/create-booking` in the template.
+**Still needed (T-09):** a maximum number of upcoming ONLINE bookings per phone number, optional phone OTP or CAPTCHA (Turnstile/hCaptcha), and a staff view to bulk-cancel spam.
+
+### S-05: Overbooking race condition (Medium)
+
+`findSlot()` reads bookings and `Booking.create()` inserts later, with no transaction. Probe Q10 shows two concurrent requests both succeed on a 1-unit service.
+**Fix (T-04):** wrap the check and the insert in `prisma.$transaction` and take `pg_advisory_xact_lock(hashtext(serviceId || bookingDay))` first. Do the same for walk-in check-in. Details are in `05-improvements.md`.
+
+### S-06: Vulnerable dependencies (Medium)
+
+From `npm audit --package-lock-only` (16 findings: 3 critical, 7 high, 4 moderate, 2 low):
+
+| Package (locked) | Severity | Runtime? | Notes |
+|---|---|---|---|
+| nodemailer 6.10.1 | High | **Server** (email) | SMTP command injection, addressparser DoS, recipient-domain bypasses |
+| react-router 6.30.6 | High | **Client** | Open redirect and ReDoS advisories; the app passes no user-controlled redirects, so low practical risk |
+| zod 3.25.76 | High | Server | Memory exhaustion on oversized collections |
+| morgan ≤1.12.0 | Moderate | Server logging | Log forging |
+| vitest 1.6.1, tinypool 0.8.4 | Critical | Dev only | Not shipped to production |
+| vite, esbuild, vite-node, nodemon, semver | High/Moderate | Dev only | Dev server issues |
+| cookie / msw | Low | Dev/test | |
+
+All of these come from the Wasp 0.20.2 SDK. **Fix (T-08):** upgrade Wasp to 0.26.x following the Wasp migration guides one minor version at a time, then re-run the audit. Don't run `npm audit fix --force`: it would break the Wasp-managed workspaces.
+
+### S-07: No audit trail (Medium)
+
+Cancelling bookings, marking bills paid, and changing prices or settings record no actor. In a cash business that makes theft or mistakes untraceable. **Fix (T-07):** add an `AuditLog` model (actor id and email, action, entity, entity id, JSON diff, timestamp), write it in each staff/admin action, and add an admin "Activity" tab.
+
+### S-08: Web security headers (Medium, fixed)
+
+**Live evidence:** HTML had only `nosniff` and `Referrer-Policy`, and `/assets/*.js|css` had **neither**. Nginx stops inheriting `add_header` once a location declares its own, and the asset location set `Cache-Control`. That location also emitted two `Cache-Control` headers (`expires` plus `add_header`).
+**Fix:** `deploy/security-headers.conf` is included at server level and in every location that adds headers. It adds `X-Frame-Options: DENY`, an enforced CSP (`frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'`), `Permissions-Policy`, `COOP`, HSTS (1 year), and a full **report-only** CSP. `index.html` is now `no-cache`. The duplicate `expires` was removed. After deploying, watch the browser console for CSP violations, then promote the report-only policy to enforced.
+
+### S-09: Role management (Medium)
+
+Roles are set once at signup from `ADMIN_EMAILS`/`STAFF_EMAILS`. Removing an address doesn't demote it, nobody can be deactivated, and production defaults list `example.com` addresses. **Fix (T-03):** an admin "Team" tab with list, role change (blocking self-demotion of the last admin), deactivate (delete sessions plus a `disabled` flag checked in `requireStaff`), and password reset.
+
+### S-10: SMTP not configured (Low)
+
+The workflow writes `SMTP_HOST=127.0.0.1`, `SMTP_PORT=25`, and placeholder credentials. Verification and reset emails can't be delivered, so new staff can't sign up and nobody can recover an account. Configure a transactional provider and change `fromField` in `main.wasp` from `hello@playbox.local` to a verified sender.
+
+### S-11 to S-14: Input-validation and integrity fixes (Low, fixed)
+
+| Probe | Before | After |
+|---|---|---|
+| Q01 | `startTime "12:60"` stored | strict `HH:MM` (00–23:00–59) |
+| Q02/Q03 | past dates and year 2999 accepted | today through +90 days (cafe timezone) |
+| Q04 | 10,000-char name or notes | name ≤ 80, notes ≤ 500, phone ≤ 32 |
+| Q05 | phone `abcdef` | digits, spaces, `+-().` only, at least 6 digits |
+| Q06 | `units=1.5` accepted | integer required |
+| Q07 | currency `ZZZZ` saved, then `Intl.NumberFormat` throws on every page | ISO 4217 3-letter code that `Intl` accepts |
+| Q08 | opening time `09:75` | strict `HH:MM` |
+| Q09 | 5,000-char cafe phone | same phone rules |
+| Q16 | paying twice overwrote `paidAt` | 409 "already recorded" |
+| Q17 | anonymous `get-available-slots` upserted a service | read-only fallback to built-in defaults |
+
+### S-15: CI supply chain (Low, fixed)
+
+All six actions are pinned to full commit SHAs (tag kept as a comment). `scp-action` and `ssh-action` take `fingerprint: ${{ secrets.PLAYBOX_SSH_FINGERPRINT }}`. **Manual:** add that secret (the output of `ssh-keyscan -t ed25519 <host> | ssh-keygen -lf -`, SHA256 value). While it's empty, behaviour is unchanged (no verification).
+
+### S-16 to S-20
+
+- **S-16:** `server_tokens off` added to both nginx templates. Apply it to the host nginx manually.
+- **S-17:** Move the IP, SSH user, and paths into GitHub repository variables (the workflow already reads `vars.*`) and remove the defaults from the workflow and README.
+- **S-18:** Keep CSP strict (S-08), and never render user HTML.
+- **S-19:** Self-host the fonts (e.g. `@fontsource/dm-sans`, `@fontsource/barlow-condensed`) and serve a local default hero image.
+- **S-20:** `client_max_body_size 1m` in the template.

@@ -1,0 +1,28 @@
+# 04: Unimplemented or partial features
+
+Compared against what the README advertises and what a gaming-cafe booking and POS app needs. **Priority:** P1 (needed for safe real-world use) · P2 (important) · P3 (nice to have).
+
+| # | Feature | Current state | Priority |
+|---|---|---|---|
+| F-01 | **Password change and admin password reset** | None. Recovery depends on SMTP, which isn't configured | P1 |
+| F-02 | **Team / user management** (list users, change role, deactivate) | Roles come only from the signup allowlist | P1 |
+| F-03 | **Unpaid bills ledger** (all outstanding bills, not just the last 7 days) | Older unpaid bills disappear (Q18) | P1 |
+| F-04 | **Audit log / activity feed** | None | P1 |
+| F-05 | **Customer accounts that do something** | The CUSTOMER role exists, but bookings aren't linked to users; no "My bookings", no cancel or reschedule | P2 |
+| F-06 | **Booking confirmation** (email or SMS) and lookup by reference | The booking page shows an 8-character reference that nothing can look up | P2 |
+| F-07 | **Edit and delete services and snacks** (name, price, capacity, duration) | The UI can only toggle visibility, although the server action supports updates | P2 |
+| F-08 | **Void or remove snack lines; discounts; void or refund bills** | Snack charges can't be corrected | P2 |
+| F-09 | **Payment method and amount tendered** (cash, card, bKash/Nagad), receipts, printing | Only `UNPAID`/`PAID` | P2 |
+| F-10 | **No-show handling** (`NO_SHOW` status, auto-release after a grace period) | Missed bookings stay `CONFIRMED`; the `WALK_IN` enum value is unused | P2 |
+| F-11 | **Booking management views**: past bookings, date picker, search by name or phone, pagination | 50 upcoming only | P2 |
+| F-12 | **Reports**: custom date range, CSV export, daily cash-up / Z-report | Fixed 7-day window | P2 |
+| F-13 | **Capacity coordination** between walk-ins, bookings, and venue player capacity | Separate, inconsistent checks (Q11–Q13) | P2 |
+| F-14 | **Variable booking length** (e.g. 2 hours of PS5) | Always the service's default duration | P3 |
+| F-15 | **Overnight hours, holidays, special closures** | Not supported | P3 |
+| F-16 | **Session timer and overtime alerts** on the floor view | Shows check-in time only | P3 |
+| F-17 | **Localization** (Bangla) and locale-aware number formats | `en-BD` hard-coded | P3 |
+| F-18 | **Automated tests**: integration against Postgres and browser E2E | Mocked smoke test only | P1 (engineering) |
+| F-19 | **Backups** of the Postgres volume, plus a restore runbook | None | P1 (ops) |
+| F-20 | **Health and monitoring** (uptime, error tracking) | Docker healthcheck only | P2 (ops) |
+
+Implementation notes for each item are in `05-improvements.md`, and the order of work is in `06-todo.md`.

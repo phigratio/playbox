@@ -1,0 +1,76 @@
+# 03: QA report
+
+## Method
+
+1. **Full code review** of every tracked file (about 2.3k lines).
+2. **Executable probes:** `scripts/qa-probes.mjs` runs 20 scenarios against the real `src/server/operations.ts`, using an in-memory entity layer that mimics the Prisma calls. Each line prints `DEFECT` if the defect is present and `ok` if it isn't.
+3. **Existing smoke test** `scripts/api-smoke.mjs`: passes before and after the changes.
+4. **Type-check** of the changed files with `tsc --strict` (Wasp modules stubbed): passes.
+5. **Live read-only checks** on production: headers, role access for Admin/Staff/Customer/anonymous, port exposure.
+
+**Not done (needs Ubuntu and Wasp):** `wasp build`, running against a real Postgres, browser and UI testing, mobile layout checks. Do these first on Ubuntu.
+
+## Probe results
+
+| ID | Scenario | Before | After `Ares` | Severity | Plan |
+|---|---|---|---|---|---|
+| Q01 | `startTime "12:60"` accepted | DEFECT | ok | Low | Fixed |
+| Q02 | Booking for a past date | DEFECT | ok | Low | Fixed |
+| Q03 | Booking for year 2999 | DEFECT | ok | Low | Fixed |
+| Q04 | 10k-char name/notes | DEFECT | ok | Low | Fixed |
+| Q05 | Phone `abcdef` | DEFECT | ok | Low | Fixed |
+| Q06 | `units=1.5` | DEFECT | ok | Low | Fixed |
+| Q07 | Currency `ZZZZ` crashes UI | DEFECT | ok | Low | Fixed |
+| Q08 | Opening time `09:75` | DEFECT | ok | Low | Fixed |
+| Q09 | 5k-char cafe phone | DEFECT | ok | Low | Fixed |
+| Q10 | Concurrent bookings overbook a 1-unit service | DEFECT | DEFECT | **Medium** | T-04 |
+| Q11 | Walk-in seated on a unit reserved for the next slot | DEFECT | DEFECT | **Medium** | T-10 |
+| Q12 | Online availability ignores guests already on the floor | DEFECT | DEFECT | **Medium** | T-10 |
+| Q13 | "Player capacity" only caps a single group, not the venue | DEFECT | DEFECT | Low | T-14 |
+| Q14 | 61-minute hourly session billed as 2 hours (no grace period) | DEFECT | DEFECT | Policy | Confirm with owner (T-15) |
+| Q15 | A booking for another day can be checked in today | DEFECT | DEFECT | Low | T-11 |
+| Q16 | Paying twice overwrites `paidAt` | DEFECT | ok | Low | Fixed |
+| Q17 | Anonymous query writes to DB | DEFECT | ok | Low | Fixed |
+| Q18 | **Unpaid bills older than 7 days vanish from the console** | DEFECT | DEFECT | **High (revenue)** | T-05 |
+| Q19 | Customer blocked from staff console (control) | ok | ok | | |
+| Q20 | Staff blocked from admin settings (control) | ok | ok | | |
+
+## Functional and UI findings (code review)
+
+| ID | Finding | Severity | Status |
+|---|---|---|---|
+| U01 | Admin errors such as "fully booked" showed as **green success**. Error detection matched the words "could not", "valid", or "access" | Medium | **Fixed** (typed notice tone) |
+| U02 | After a successful booking, a later failed attempt still showed the old "Ref XXXX" in green | Low | **Fixed** |
+| U03 | Phone booking, walk-in, add-service, and add-snack forms aren't cleared after success, so a double submit creates duplicates | Medium | Open (T-12) |
+| U04 | A signed-in **customer** opening `/admin` sees "Staff sign-in required" plus "Go to sign in", with no sign-out | Low | Open (T-12) |
+| U05 | The landing page always says "daily" even when `openDays` excludes days | Low | Open (T-12) |
+| U06 | Hard caps: booking page shows at most 12 players and 8 units; admin forms show at most 20 units, whatever the configured capacity | Low | Open |
+| U07 | Initial dates use `Asia/Dhaka` before settings load, which is wrong if the cafe changes timezone | Low | Open |
+| U08 | Availability errors (e.g. party larger than capacity) show as "No open slots" instead of the reason | Low | Open |
+| U09 | Adding a snack reads the `<select>` through `document.getElementById` instead of React state | Low | Open |
+| U10 | Many 8–9 px font sizes in the admin UI hurt legibility and accessibility (WCAG 1.4.4) | Medium | Open |
+| U11 | Bookings list is capped at 50 upcoming, with no past bookings, date filter, or search | Medium | Open (T-13) |
+| U12 | The weekly revenue window starts at UTC midnight, not cafe-local midnight, and filters by check-in while charting by check-out | Low | Open |
+| U13 | `src/client/LoginPage.tsx` is unused (dead code) | Info | Open |
+| U14 | The `settings` object in `scripts/api-smoke.mjs` has a duplicate `currency` key | Info | Open |
+| U15 | All operations use `any`; no lint; no type-check in CI (Vite doesn't type-check) | Medium | Open (T-16) |
+| U16 | Every CSS file is a single minified line in the source tree, which is unmaintainable | Low | Open |
+| U17 | Node version mismatch: CI 24.22.1 vs README 22.12 | Low | Open |
+| U18 | Opening hours past midnight can't be configured (`openingTime < closingTime` enforced) | Low | Open (feature) |
+| U19 | Walk-in capacity counts active visits only; booking check-in doesn't check capacity at all | Medium | Open (T-10) |
+| U20 | Check-out has no confirmation; one mis-tap bills the guest and ends the session with no undo | Medium | Open |
+
+## Live checks (2026-12-06)
+
+| Check | Result |
+|---|---|
+| HTTPS on domain, HTTP→HTTPS redirect | ✅ |
+| Admin login, then overview | ✅ 200, full analytics |
+| Staff login, then overview | ✅ 200, revenue fields `null` |
+| Customer login, then overview | ✅ 403 |
+| Anonymous overview | ✅ 401 |
+| Unknown user vs wrong password | ✅ both 401 |
+| CORS preflight from a foreign origin | ✅ no `Access-Control-Allow-Origin` |
+| Web security headers | ❌ see S-08 (fixed in repo) |
+| Ports 8098/8099 from the internet | ❌ **open over plain HTTP** (S-01) |
+| Port 5432 | ✅ closed |
