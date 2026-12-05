@@ -151,3 +151,7 @@
 ## T-08 step 2: Wasp 0.21.1 → 0.22.0 (2026-12-06)
 - `version: "^0.22.0"`; CI installs `@wasp.sh/wasp-cli@0.22.0`. The favicon `<link … />` in `app.head` was already self-closing. There are no env-validation schemas affected by Zod 4. The generated server image moves to `node:22.22.2-alpine3.23`.
 - **Verified** with the production-path script (CI-style tarball → clean compose stack → seed → every suite): all pass, e2e 29/29. `npm audit`: 6 → **5**.
+
+## T-08 attempt: Wasp 0.23.0 (2026-12-06, reverted)
+- Built and passed every API suite, but React hydration error #418 on every visit to `/` in the production build. Root cause and next steps are in `05-improvements.md` §2.6. Reverted to 0.22.0; nothing from 0.23 is committed.
+- Kept: probe **Q11** now uses a 90-minute session. Between HH:00 and HH:14, a 60-minute walk-in window ends exactly at the next whole hour and never overlapped the booking, so the probe gave a false DEFECT.

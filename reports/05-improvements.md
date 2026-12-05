@@ -97,6 +97,13 @@ Baseline on `Ares`: `npm audit` reports 13 findings (3 critical, 4 high, 4 moder
 | 0.24 → 0.25 | `react-router@^8.0.1`, `typescript@6.0.3`, `vite@^8.1.0`, `vitest@^4.1.9`. tsconfig: TS 6 no longer auto-includes `@types/*`, so add `"types": ["react", "node"]` and target or lib ES2025, as the guide's `tsconfig.wasp.json` and `tsconfig.src.json` show. |
 | 0.25 → 0.26 | Node ≥ 24.22.1. tsconfig `include` gains `.wasp/out/types/app`. A custom server Dockerfile needs `COPY types .wasp/out/types`. **`PORT` has no default in production**: set `PORT=3001` in the compose and env files. **The health check moves from `/` to `/up`**: update the compose healthcheck and any uptime monitor. Remove `WASP_SERVER_URL`, `WASP_WEB_CLIENT_URL`, and `PORT` from local `.env.server`, and `REACT_APP_API_URL` from `.env.client` (keep them in deploy config). Email inputs on the auth forms become `type="text"`; `scripts/e2e-browser.mjs` already uses `input[name="email"]`. |
 
+**Status (2026-12-06):** steps 0.20 → 0.21 → 0.22 are done and verified on `Ares`. **0.23 is blocked:**
+- After upgrading (TypeScript 5.9.3, nginx switched to the new `200.html` SPA entry), the app builds and every suite passes, but **every visit to `/` throws a React hydration error** (#418). React recovers by client-rendering, so the page works, but the error is uncaught.
+- A development build shows the client rendering the route component inside `#root` while the prerendered fallback `200.html` has an empty root. It happens even with a trivial `LandingPage`. `/book`, `/admin`, and every other route hydrate cleanly.
+- The likely cause is Wasp 0.23's fallback-page handling for the root route (`Layout`/`useIsClient` with a `React.lazy` route under `startTransition(hydrateRoot)`), not our code.
+- **Next session:** check whether 0.24 to 0.26 fix it, perhaps by trying 0.26 directly on a branch with the `main.wasp.ts` conversion, or by marking `/` as `prerender: true` (the landing page reads public settings at runtime, so check that it still hydrates). Otherwise report it upstream.
+- 0.23 changes needed anyway: `typescript@5.9.3`; `deploy/nginx.conf` `index 200.html;`, `try_files … /200.html`, and the no-cache block on `location = /200.html` (Wasp 0.23 no longer emits `index.html`).
+
 Not covered by any of the guides, so verify at each step: Prisma 5.19.1 compatibility, the `wasp/server/auth` helpers and the private `wasp/auth/password` `verifyPassword` used by `team.ts`, the `onBeforeLogin`/`onAfterLogin` hook signatures, and `middlewareConfigFn`.
 
 ### 2.7 Infrastructure (S-01, S-17)
