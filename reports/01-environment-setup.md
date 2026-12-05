@@ -40,5 +40,5 @@ See the command block in `00-HANDOFF.md`. Summary:
 - **Wasp CLI 0.20.2**: `npm i -g @wasp.sh/wasp-cli@0.20.2`. **Docker 29** was already installed, and the user can run it without sudo.
 - Local `.env.server` points SMTP at a dummy, sets `SKIP_EMAIL_VERIFICATION_IN_DEV=true`, and seeds three `@local.test` accounts with random local passwords from `openssl rand`.
 - `wasp start db` publishes the dev Postgres on **`0.0.0.0:5432`** with Wasp's well-known dev password. That's Wasp's default and fine on a trusted LAN, but on untrusted networks firewall port 5432, or run your own Postgres on `127.0.0.1` and set `DATABASE_URL`.
-- `wasp start` rewrites `package-lock.json` to list the generated `.wasp/out/*` workspaces. Don't commit that change: CI and production use `.wasp/build/*`.
+- Since Wasp 0.21 (T-08), dev and production both use `.wasp/out`, and `package-lock.json` lists the `.wasp/out/*` workspaces. Commit it whenever dependencies change. On 0.20, `wasp start` used to rewrite it with dev-only workspaces.
 - The browser pass uses `npm install --no-save playwright-core` with the system Google Chrome (`CHROME_PATH`), so no Playwright browser download is needed.

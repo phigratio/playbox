@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation } from "react-router";
 import "./Booking.css";
 import { useAction, useQuery } from "wasp/client/operations";
 import { createBooking, getAvailableSlots, getPublicCafeData } from "wasp/client/operations";

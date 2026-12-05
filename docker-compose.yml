@@ -17,7 +17,7 @@ services:
 
   api:
     build:
-      context: ./.wasp/build
+      context: ./.wasp/out
       dockerfile: Dockerfile
     container_name: playbox-api
     restart: unless-stopped

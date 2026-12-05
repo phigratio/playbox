@@ -26,9 +26,9 @@ jobs:
           node-version: "24.22.1"
           cache: npm
 
-      - name: Install Wasp 0.20.2
+      - name: Install Wasp 0.21.1
         run: |
-          npm install --global @wasp.sh/wasp-cli@0.20.2
+          npm install --global @wasp.sh/wasp-cli@0.21.1
           wasp version
 
       - name: Build backend and frontend
@@ -40,7 +40,7 @@ jobs:
         run: npm run test:api
 
       - name: Package production bundle
-        run: tar -czf playbox-deploy.tar.gz .wasp/build docker-compose.yml Dockerfile.web .dockerignore deploy
+        run: tar -czf playbox-deploy.tar.gz --exclude=node_modules .wasp/out docker-compose.yml Dockerfile.web .dockerignore deploy
 
       - name: Upload bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -106,7 +106,7 @@ jobs:
             set -eu
             APP_DIR="$HOME/projects/muqtu/playbox"
             mkdir -p "$APP_DIR"
-            rm -rf "$APP_DIR/.wasp/build"
+            rm -rf "$APP_DIR/.wasp/build" "$APP_DIR/.wasp/out"
             tar -xzf /tmp/playbox-deploy.tar.gz -C "$APP_DIR"
             rm -f /tmp/playbox-deploy.tar.gz
 
