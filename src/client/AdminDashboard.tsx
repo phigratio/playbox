@@ -32,6 +32,17 @@ const todayKey = (timeZone = "Asia/Dhaka") => {
   return `${parts.find((part) => part.type === "year")?.value}-${parts.find((part) => part.type === "month")?.value}-${parts.find((part) => part.type === "day")?.value}`;
 };
 
+const bookingDayKey = (value: Date | string) => {
+  const date = value instanceof Date ? value : new Date(value);
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  return `${parts.find((part) => part.type === "year")?.value}-${parts.find((part) => part.type === "month")?.value}-${parts.find((part) => part.type === "day")?.value}`;
+};
+
+const bookingDayLabel = (value: Date | string) => {
+  const date = value instanceof Date ? value : new Date(value);
+  return new Intl.DateTimeFormat("en", { day: "numeric", month: "short", timeZone: "UTC" }).format(date);
+};
+
 const money = (amount: number, currency = "BDT") => new Intl.NumberFormat("en-BD", {
   style: "currency",
   currency,
@@ -162,7 +173,7 @@ export default function AdminDashboard() {
             {analytics?.serviceSales?.length ? <div className="performance-table"><div className="performance-header"><span>Service</span><span>Sessions</span><span>Service sales</span><span>Strongest hour</span></div>{analytics.serviceSales.map((service: any) => { const peak = (analytics.serviceByHour ?? []).filter((row: any) => row.serviceName === service.serviceName).sort((a: any, b: any) => b.visits - a.visits || b.sales - a.sales)[0]; return <div className="performance-row" key={service.serviceName}><strong>{service.serviceName}</strong><span>{service.visits}</span><strong>{money(service.sales, currency)}</strong><span>{peak ? `${peak.hour} · ${peak.visits} visits` : "-"}</span></div>; })}</div> : <p className="empty-note">Service sales and busy hours will appear as sessions are checked out.</p>}
           </section>
 
-          <section className="table-panel"><div className="panel-heading"><div><p className="eyebrow">Coming up</p><h2>Today's bookings</h2></div><button className="text-action" onClick={() => setTab("bookings")}>All bookings <span>↗</span></button></div><BookingTable bookings={(data?.bookings ?? []).filter((booking: any) => booking.bookingDay.toString().slice(0, 10) === todayKey(settings?.timeZone)).slice(0, 6)} onCheckIn={(bookingId) => void run(checkIn, { bookingId }, "Guest checked in.")} onCancel={(bookingId) => void run(setBookingStatus, { bookingId, status: "CANCELLED" }, "Booking cancelled.")} />{!data?.bookings?.length && <p className="empty-note">No bookings yet. Add a phone booking or share the public booking page.</p>}</section>
+          <section className="table-panel"><div className="panel-heading"><div><p className="eyebrow">Coming up</p><h2>Today's bookings</h2></div><button className="text-action" onClick={() => setTab("bookings")}>All bookings <span>↗</span></button></div><BookingTable bookings={(data?.bookings ?? []).filter((booking: any) => bookingDayKey(booking.bookingDay) === todayKey(settings?.timeZone)).slice(0, 6)} onCheckIn={(bookingId) => void run(checkIn, { bookingId }, "Guest checked in.")} onCancel={(bookingId) => void run(setBookingStatus, { bookingId, status: "CANCELLED" }, "Booking cancelled.")} />{!data?.bookings?.length && <p className="empty-note">No bookings yet. Add a phone booking or share the public booking page.</p>}</section>
         </div>}
 
         {tab === "bookings" && <div className="admin-content split-content">
@@ -222,5 +233,5 @@ export default function AdminDashboard() {
 
 function BookingTable({ bookings, onCheckIn, onCancel }: { bookings: any[]; onCheckIn: (id: string) => void; onCancel: (id: string) => void }) {
   if (!bookings.length) return <p className="empty-note">No reservations for this view.</p>;
-  return <div className="booking-table-wrap"><table className="booking-table"><thead><tr><th>Guest</th><th>When</th><th>Service</th><th>Players</th><th>Source</th><th>Status</th><th>Action</th></tr></thead><tbody>{bookings.map((booking) => <tr key={booking.id}><td><strong>{booking.name}</strong><small>{booking.phone}</small></td><td>{new Date(`${booking.bookingDay.toString().slice(0, 10)}T12:00:00`).toLocaleDateString("en", { day: "numeric", month: "short" })}<small>{booking.startTime}</small></td><td><strong>{booking.serviceName}</strong><small>{booking.units} units · {booking.durationMinutes} min</small></td><td>{booking.partySize}</td><td><span className="source-tag">{booking.source === "PHONE" ? "Phone" : "Online"}</span></td><td><span className={`booking-status ${booking.status.toLowerCase()}`}>{booking.status.replace("_", " ").toLowerCase()}</span></td><td><div className="table-actions">{!booking.visit && booking.status === "CONFIRMED" && <button className="text-action" onClick={() => onCheckIn(booking.id)}>Check in</button>}{!booking.visit && booking.status === "CONFIRMED" && <button className="cancel-action" title="Cancel booking" onClick={() => onCancel(booking.id)}>Cancel</button>}</div></td></tr>)}</tbody></table></div>;
+  return <div className="booking-table-wrap"><table className="booking-table"><thead><tr><th>Guest</th><th>When</th><th>Service</th><th>Players</th><th>Source</th><th>Status</th><th>Action</th></tr></thead><tbody>{bookings.map((booking) => <tr key={booking.id}><td><strong>{booking.name}</strong><small>{booking.phone}</small></td><td>{bookingDayLabel(booking.bookingDay)}<small>{booking.startTime}</small></td><td><strong>{booking.serviceName}</strong><small>{booking.units} units · {booking.durationMinutes} min</small></td><td>{booking.partySize}</td><td><span className="source-tag">{booking.source === "PHONE" ? "Phone" : "Online"}</span></td><td><span className={`booking-status ${booking.status.toLowerCase()}`}>{booking.status.replace("_", " ").toLowerCase()}</span></td><td><div className="table-actions">{!booking.visit && booking.status === "CONFIRMED" && <button className="text-action" onClick={() => onCheckIn(booking.id)}>Check in</button>}{!booking.visit && booking.status === "CONFIRMED" && <button className="cancel-action" title="Cancel booking" onClick={() => onCancel(booking.id)}>Cancel</button>}</div></td></tr>)}</tbody></table></div>;
 }
