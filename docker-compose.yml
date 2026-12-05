@@ -45,7 +45,7 @@ services:
       database:
         condition: service_healthy
     ports:
-      - "0.0.0.0:8099:3001"
+      - "127.0.0.1:8099:3001"
     healthcheck:
       test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/').then((response) => process.exit(response.status < 500 ? 0 : 1)).catch(() => process.exit(1))\""]
       interval: 10s
@@ -62,7 +62,7 @@ services:
     depends_on:
       - api
     ports:
-      - "0.0.0.0:8098:80"
+      - "127.0.0.1:8098:80"
 
 volumes:
   playbox_pgdata:

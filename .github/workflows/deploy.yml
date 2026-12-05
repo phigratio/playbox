@@ -33,7 +33,7 @@ jobs:
 
       - name: Build backend and frontend
         env:
-          REACT_APP_API_URL: ${{ vars.PLAYBOX_API_URL || 'http://72.62.247.199:8099' }}
+          REACT_APP_API_URL: ${{ vars.PLAYBOX_API_URL || 'https://playbox.72.62.247.199.nip.io' }}
         run: npm run build
 
       - name: Test booking, roles, service capacity, and billing APIs
@@ -91,8 +91,8 @@ jobs:
         if: ${{ steps.ssh-key.outputs.ready == 'true' }}
         uses: appleboy/ssh-action@v1.2.0
         env:
-          PLAYBOX_WEB_URL: ${{ vars.PLAYBOX_WEB_URL || 'http://72.62.247.199:8098' }}
-          PLAYBOX_API_URL: ${{ vars.PLAYBOX_API_URL || 'http://72.62.247.199:8099' }}
+          PLAYBOX_WEB_URL: ${{ vars.PLAYBOX_WEB_URL || 'https://playbox.72.62.247.199.nip.io' }}
+          PLAYBOX_API_URL: ${{ vars.PLAYBOX_API_URL || 'https://playbox.72.62.247.199.nip.io' }}
         with:
           host: ${{ vars.PLAYBOX_VPS_HOST || '72.62.247.199' }}
           username: ${{ vars.PLAYBOX_VPS_USER || 'astareoadmin' }}
@@ -109,6 +109,10 @@ jobs:
             rm -f /tmp/playbox-deploy.tar.gz
 
             cd "$APP_DIR"
+            if [ ! -f /srv/infra/nginx/sites-available/playbox ]; then
+              cp deploy/https-vhost.conf /srv/infra/nginx/sites-available/playbox
+            fi
+            ln -sfn /srv/infra/nginx/sites-available/playbox /srv/infra/nginx/sites-enabled/playbox
             if [ ! -f .env.production ]; then
               DB_PASSWORD="$(openssl rand -hex 32)"
               JWT_SECRET="$(openssl rand -hex 32)"
