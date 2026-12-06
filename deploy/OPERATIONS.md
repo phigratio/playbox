@@ -8,6 +8,9 @@ containers are named `playbox-db`, `playbox-api`, and `playbox-web` (see `docker
 `deploy/backup.sh` writes a compressed `pg_dump` (custom format) to `~/backups/playbox/`, checks that it is
 readable, keeps 14 days locally, and can copy each dump off the server.
 
+**Every deploy** also runs `backup.sh` before starting the new containers (in `.github/workflows/deploy.yml`),
+so there is always a dump from just before each set of migrations. If the backup fails, the deploy stops.
+
 **Install once:**
 
 ```sh

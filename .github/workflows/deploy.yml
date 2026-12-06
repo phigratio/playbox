@@ -202,6 +202,14 @@ jobs:
               chmod 600 .env.production
             fi
 
+            # Back up the live database before the new API starts and applies migrations. The deploy stops
+            # if the backup fails. Dumps stay on the VPS in ~/backups/playbox (see deploy/OPERATIONS.md).
+            if docker ps --format '{{.Names}}' | grep -qx playbox-db; then
+              sh deploy/backup.sh "$HOME/backups/playbox"
+            else
+              echo "No running playbox-db container (first deploy); nothing to back up."
+            fi
+
             docker compose --env-file .env.production up -d --build
 
             API_STATE=starting

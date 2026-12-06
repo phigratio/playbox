@@ -35,7 +35,7 @@
 **Owner actions, in order:**
 1. **Push the branch:** `git push -u origin Ares`.
 2. **Before merging, add GitHub repository variables** (Settings → Secrets and variables → Actions → Variables): `PLAYBOX_VPS_HOST`, `PLAYBOX_VPS_USER`, `PLAYBOX_APP_DIR`, `PLAYBOX_WEB_URL`, and `PLAYBOX_API_URL`. Use the values the old workflow hard-coded (see `.github/workflows/deploy.yml` on `main`). **Without them the deploy job stops with an error.**
-3. **Merge `Ares` into `main` through a reviewed PR (T-02).** CI now runs on the PR. **Ten new migrations** apply automatically when the API starts; take a backup first (`deploy/backup.sh`).
+3. **Merge `Ares` into `main` through a reviewed PR (T-02).** CI now runs on the PR. **Ten new migrations** apply automatically when the API starts. The deploy job backs up the database first (`deploy/backup.sh`, kept in `~/backups/playbox` on the VPS) and stops if the backup fails, so nobody needs VPS access for this.
 4. After deploying: rotate the demo accounts with the **Team** tab (S-02 steps), and delete `INITIAL_CREDENTIALS.txt`.
 5. On the VPS, add to the live vhost by hand: rate limits, `server_tokens off`, and `location = /health`. Install the backup cron with an off-box copy, and add an uptime monitor on `/health` (`deploy/OPERATIONS.md`).
 6. Configure real SMTP (S-10). Password-reset and confirmation emails need it.
