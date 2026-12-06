@@ -19,6 +19,15 @@ const results = [];
 const log = (ok, msg) => { results.push(`${ok ? "PASS" : "FAIL"}  ${msg}`); console.log(`${ok ? "PASS" : "FAIL"}  ${msg}`); };
 const check = async (msg, fn) => { try { const r = await fn(); log(r !== false, msg); } catch (e) { log(false, `${msg} :: ${String(e.message).split("\n")[0]}`); } };
 
+// Waits by polling locators from Node. page.waitForFunction evaluates code inside the page, which the
+// enforced CSP (no 'unsafe-eval') rightly blocks in production builds.
+async function waitUntil(predicate, { timeout = 8000, message = "condition" } = {}) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) { if (await predicate()) return; await new Promise((r) => setTimeout(r, 200)); }
+  throw new Error(`timed out waiting for ${message}`);
+}
+const slotOptionsLoaded = (page) => waitUntil(async () => (await page.locator("form.stack-form").first().locator("label:has-text('Available time') select option").count()) > 1, { timeout: 10000, message: "time slots" });
+
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", headless: true });
 
 async function newPage(label, viewport = { width: 1366, height: 900 }) {
@@ -105,7 +114,7 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     await form.locator("label:has-text('Phone') input[type=tel]").fill("01722222222");
     const tomorrow = BOOK_DAY;
     await form.locator("input[type=date]").fill(tomorrow);
-    await page.waitForFunction(() => document.querySelectorAll("form.stack-form label select")[1]?.options.length > 1, null, { timeout: 10000 });
+    await slotOptionsLoaded(page);
     const sel = form.locator("label:has-text('Available time') select");
     const opt = await sel.locator("option").nth(2).getAttribute("value");
     await sel.selectOption(opt);
@@ -120,17 +129,17 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     await form.locator("label:has-text('Phone') input[type=tel]").fill(phone);
     const tomorrow = BOOK_DAY;
     await form.locator("input[type=date]").fill(tomorrow);
-    await page.waitForFunction(() => document.querySelectorAll("form.stack-form label select")[1]?.options.length > 1, null, { timeout: 10000 });
+    await slotOptionsLoaded(page);
     const sel = form.locator("label:has-text('Available time') select");
     await sel.selectOption(await sel.locator("option").nth(1).getAttribute("value"));
     await form.locator("button[type=submit]").click();
     const n = await notice(page); if (n.error) throw new Error(n.text);
     await page.getByRole("button", { name: "Everything near" }).click(); // BOOK_DAY is 20–80 days out
     await page.fill(".booking-search input", phone.slice(-6));
-    await page.waitForFunction((name) => { const rows = [...document.querySelectorAll(".booking-table tbody tr")]; return rows.length === 1 && rows[0].innerText.includes(name); }, `E2E Search ${RUN}`, { timeout: 8000 });
+    await waitUntil(async () => (await page.locator(".booking-table tbody tr").count()) === 1 && (await page.locator(".booking-table tbody tr", { hasText: `E2E Search ${RUN}` }).count()) === 1, { message: "single search result" });
     await page.fill(".booking-search input", `E2E Search ${RUN}`);
     await page.selectOption(".booking-filters select", "CANCELLED");
-    await page.waitForFunction(() => !document.querySelector(".booking-table tbody tr"), null, { timeout: 8000 });
+    await waitUntil(async () => (await page.locator(".booking-table tbody tr").count()) === 0, { message: "empty filtered list" });
     await page.selectOption(".booking-filters select", "all");
     await page.fill(".booking-search input", "");
     await page.getByRole("button", { name: "Past 7 days" }).click();
@@ -144,7 +153,7 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     await form.locator("label:has-text('Guest name') input").fill("E2E Bad");
     await form.locator("label:has-text('Phone') input[type=tel]").fill("abcdefg");
     const sel = form.locator("label:has-text('Available time') select");
-    await page.waitForFunction(() => document.querySelectorAll("form.stack-form label select")[1]?.options.length > 1, null, { timeout: 10000 });
+    await slotOptionsLoaded(page);
     await sel.selectOption(await sel.locator("option").nth(1).getAttribute("value")); // any slot: the phone is rejected first
     await form.locator("button[type=submit]").click();
     await page.waitForTimeout(800);
@@ -229,7 +238,7 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     await form.locator("label:has-text('Price per unit') input").fill("135");
     await form.getByRole("button", { name: "Save changes" }).click();
     const n = await notice(page); if (n.error) throw new Error(n.text);
-    await page.waitForFunction((name) => [...document.querySelectorAll(".service-admin-row")].some((r) => r.innerText.includes(name) && r.innerText.includes("135")), `E2E Air hockey ${RUN}`, { timeout: 8000 });
+    await page.locator(".service-admin-row", { hasText: `E2E Air hockey ${RUN}` }).filter({ hasText: "135" }).waitFor({ timeout: 8000 });
     if ((await page.locator(".service-admin-row", { hasText: `E2E Air hockey ${RUN}` }).count()) !== 1) throw new Error("edit created a duplicate");
     if (!(await page.getByRole("button", { name: "Add service" }).isVisible())) throw new Error("form did not leave edit mode");
   });
@@ -359,7 +368,7 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     if (!(await item.innerText()).toLowerCase().includes("confirmed")) throw new Error("new booking not listed as confirmed");
     await item.getByRole("button", { name: "Cancel" }).click();
     await page.waitForSelector(".my-bookings .booking-notice.success", { timeout: 8000 });
-    await page.waitForFunction((r) => [...document.querySelectorAll(".my-bookings li")].some((li) => li.innerText.includes(`Ref ${r}`) && li.innerText.toLowerCase().includes("cancelled")), ref, { timeout: 8000 });
+    await page.locator(".my-bookings li", { hasText: `Ref ${ref}` }).filter({ hasText: /cancelled/i }).waitFor({ timeout: 8000 });
     await shot(page, "my-bookings");
   });
   await check("customer on /admin sees staff sign-in required", async () => { await page.goto(`${BASE}/admin`); await page.waitForSelector("text=Staff sign-in required", { timeout: 10000 }); await shot(page, "admin"); });

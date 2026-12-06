@@ -13,6 +13,8 @@
     ".wasp/out/sdk/wasp"
   ],
   "dependencies": {
+    "@fontsource/barlow-condensed": "^5.3.0",
+    "@fontsource/dm-sans": "^5.3.0",
     "lucide-react": "^0.525.0",
     "react": "^19.2.1",
     "react-dom": "^19.2.1",

@@ -64,7 +64,7 @@ export const seedPlaybox = async (client: PrismaClient) => {
       heroTitleLine1: "Play hard.",
       heroTitleLine2: "Stay awhile.",
       heroBody: "Good games, good people, and snacks that arrive before the next round.",
-      heroImageUrl: "https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&w=1200&q=85",
+      heroImageUrl: "/hero.jpg",
       tagline: "Good games, better company.",
       address: "Playbox Gaming Cafe",
       timeZone: "Asia/Dhaka",

@@ -16,7 +16,7 @@
 | S-05 | Medium | Booking race condition (check-then-insert without a lock) allows overbooking | **Fixed** (T-04) |
 | S-06 | Medium | Vulnerable dependency tree from Wasp 0.20.2 (nodemailer, react-router, zod, express-side libraries, dev-only critical vitest/tinypool) | **In progress** (T-08): Wasp 0.22.0, 13 → 5 findings |
 | S-07 | Medium | No audit trail for staff/admin actions (cancellations, payments, price changes) | **Fixed** (T-07) |
-| S-08 | Medium | Web app missing CSP, anti-framing, and HSTS; nginx `add_header` inheritance bug dropped headers on all JS/CSS | Fixed (needs deploy) |
+| S-08 | Medium | Web app missing CSP, anti-framing, and HSTS; nginx `add_header` inheritance bug dropped headers on all JS/CSS | Fixed; **full CSP now enforced** (T-23, needs deploy) |
 | S-09 | Medium | Roles only assigned at signup from an env allowlist; no demotion, user management, or deactivation | **Fixed** (T-03) |
 | S-10 | Low | SMTP not configured in production, so email verification and password reset can't work | Manual |
 | S-11 | Low | Input-validation gaps: invalid times, past or far-future dates, unbounded name/notes/phone, junk phone values | Fixed |
@@ -27,7 +27,7 @@
 | S-16 | Low | Nginx version disclosure (`Server: nginx/1.24.0 (Ubuntu)`) | Fixed in templates; Manual on host |
 | S-17 | Low | Infrastructure details committed to the repo (VPS IP, SSH user, deploy path) | Open |
 | S-18 | Low | Session token kept in `localStorage` (Wasp default), so any XSS means account takeover | Mitigated (no XSS found; CSP report-only added) |
-| S-19 | Info | Third-party requests (Google Fonts, Unsplash) leak visitor IPs and add supply-chain surface | Open |
+| S-19 | Info | Third-party requests (Google Fonts, Unsplash) leak visitor IPs and add supply-chain surface | **Fixed** (T-23): fonts and the default hero image are self-hosted |
 | S-20 | Info | Default request body limit of 10 MB on the proxy for a JSON-only API | Fixed in template (1 MB) |
 
 ### Controls verified as working (live)
@@ -103,6 +103,7 @@ Cancelling bookings, marking bills paid, and changing prices or settings record 
 
 **Live evidence:** HTML had only `nosniff` and `Referrer-Policy`, and `/assets/*.js|css` had **neither**. Nginx stops inheriting `add_header` once a location declares its own, and the asset location set `Cache-Control`. That location also emitted two `Cache-Control` headers (`expires` plus `add_header`).
 **Fix:** `deploy/security-headers.conf` is included at server level and in every location that adds headers. It adds `X-Frame-Options: DENY`, an enforced CSP (`frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'`), `Permissions-Policy`, `COOP`, HSTS (1 year), and a full **report-only** CSP. `index.html` is now `no-cache`. The duplicate `expires` was removed. After deploying, watch the browser console for CSP violations, then promote the report-only policy to enforced.
+**Update (T-23):** the full policy is now **enforced**: `default-src 'self'`; scripts and frames only from self and Cloudflare Turnstile; `font-src 'self'`; `img-src 'self' https: data:` (the hero image can be any HTTPS URL); `connect-src 'self'` plus Turnstile. There are no inline scripts in the build. Verified on the production containers: every e2e check passes with no CSP violation in the console.
 
 ### S-09: Role management (Medium)
 

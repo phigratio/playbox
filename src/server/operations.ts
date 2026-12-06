@@ -13,7 +13,7 @@ const DEFAULT_SETTINGS = {
   heroTitleLine1: "Play hard.",
   heroTitleLine2: "Stay awhile.",
   heroBody: "Good games, good people, and snacks that arrive before the next round.",
-  heroImageUrl: "https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&w=1200&q=85",
+  heroImageUrl: "/hero.jpg",
   tagline: "Good games, better company.",
   address: "Playbox Gaming Cafe",
   phone: "",
@@ -683,8 +683,8 @@ export const updateCafeSettings = async (args: any, context: any) => {
   if (!Number.isInteger(billingGraceMinutes) || billingGraceMinutes < 0 || billingGraceMinutes > 30 || ![15, 30, 60].includes(billingIncrementMinutes)) {
     throw new HttpError(400, "Billing grace must be 0–30 minutes and the increment 15, 30, or 60 minutes.");
   }
-  if (!content.heroTitleLine1 || !content.heroTitleLine2 || !content.heroBody || !content.heroImageUrl || !/^https:\/\//.test(content.heroImageUrl)) {
-    throw new HttpError(400, "Add both headline lines, supporting copy, and a valid HTTPS image URL.");
+  if (!content.heroTitleLine1 || !content.heroTitleLine2 || !content.heroBody || !content.heroImageUrl || !(/^https:\/\/\S+$/.test(content.heroImageUrl) || /^\/(?!\/)\S*$/.test(content.heroImageUrl))) {
+    throw new HttpError(400, "Add both headline lines, supporting copy, and an HTTPS image URL or a site path such as /hero.jpg.");
   }
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: content.timeZone }).format(new Date());
