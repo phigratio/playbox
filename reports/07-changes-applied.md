@@ -247,3 +247,8 @@
 - **Contrast** (WCAG AA, measured): `--muted` #69767a → #5c696d (4.34 → 5.25 on paper); eyebrow #667477 → #5c696d; menu index #869193 → #5f6b6e (2.99 → 5.08); text on the blue band #c3d0ff → #dbe3ff (4.38 → 5.22); the coral word in the booking heading uses `--coral-text` #b8512f (2.69 → 4.56). The logo "+" keeps the brand coral as decoration.
 - **Focus:** the visible focus outline now also covers `textarea`, `summary`, and `[tabindex]`.
 - **Split:** `src/client/admin/format.ts` (shared formatters), `admin/BookingTable.tsx` (with check-in and no-show timing), `admin/ActivityPanel.tsx` (owns its query and filter state). `AdminDashboard.tsx` is down from 447 to 369 lines.
+
+## T-27 (partial): overtime alerts (2026-12-06)
+- **Floor & bills:** a guest who has played past their service's session length gets an amber row and an "Over by N min" badge next to the running bill. The panel header counts them ("1 active · 1 over time"). It's computed client-side from check-in time and the service duration, refreshed every 30 s with the running-bill clock. Billing is unchanged; overtime is charged under the billing policy (T-15).
+- Checked with a seeded visit checked in 83 minutes earlier on a 60-minute service (screenshot: "Over by 23 min").
+- **Not done:** Bangla localization (F-17).

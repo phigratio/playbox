@@ -401,3 +401,18 @@
     border: 0;
   }
 }
+
+/* Overtime on the floor (T-27) */
+.visit-row.overtime {
+  box-shadow: inset 4px 0 #eea34d;
+  background: #fff8ec;
+}
+.overtime-badge {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #fbe3c2;
+  color: #7a4a0c;
+  font-weight: 700;
+}

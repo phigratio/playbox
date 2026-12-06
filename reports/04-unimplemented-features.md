@@ -19,7 +19,7 @@ Compared against what the README advertises and what a gaming-cafe booking and P
 | F-13 | **Capacity coordination** between walk-ins, bookings, and venue player capacity | **Done (T-10, T-14)**: one model for service units and venue-wide players across bookings, walk-ins, and guests on the floor | P2 |
 | F-14 | **Variable booking length** (e.g. 2 hours of PS5) | Always the service's default duration | P3 |
 | F-15 | **Overnight hours, holidays, special closures** | Not supported | P3 |
-| F-16 | **Session timer and overtime alerts** on the floor view | Shows check-in time only | P3 |
+| F-16 | **Session timer and overtime alerts** on the floor view | **Done (T-15, T-27):** elapsed time and running bill on each guest, refreshed every 30 s; guests past their service's session length are highlighted ("Over by 23 min") and counted in the panel header | P3 |
 | F-17 | **Localization** (Bangla) and locale-aware number formats | `en-BD` hard-coded | P3 |
 | F-18 | **Automated tests**: integration against Postgres and browser E2E | Mocked smoke test only | P1 (engineering) |
 | F-19 | **Backups** of the Postgres volume, plus a restore runbook | **Done (T-17):** `deploy/backup.sh` (verified dump, 14-day rotation, off-box copy hook) and `deploy/restore.sh`, drill rehearsed; **the owner must install the cron job and choose off-box storage** (`deploy/OPERATIONS.md`) | P1 (ops) |
