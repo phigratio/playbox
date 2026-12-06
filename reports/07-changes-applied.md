@@ -232,3 +232,11 @@
 - **CSP enforced** (`deploy/security-headers.conf`): see S-08. The snippet is now an nginx **template** rendered at container start (`NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx/snippets`), so `PLAYBOX_CSP_CONNECT` (compose; empty by default, documented in `.env.production.example`) can add an API origin for split-origin setups such as the local test stack.
 - **e2e:** `waitForFunction` (evaluates code in the page, blocked by `script-src` without `'unsafe-eval'`) is replaced by Node-side locator polling. The suite runs under the enforced CSP and fails on any violation.
 - **Verified:** production-path script, all suites, e2e 35/35, headers show the enforced policy, `/hero.jpg` served as `image/jpeg`, fonts render.
+
+## T-26: infrastructure details, Node version, dead code (2026-12-06)
+- **S-17:** `.github/workflows/deploy.yml` no longer hard-codes the VPS IP, SSH user, domain, or deploy path. They come from repository variables `PLAYBOX_VPS_HOST`, `PLAYBOX_VPS_USER`, `PLAYBOX_APP_DIR`, `PLAYBOX_WEB_URL`, and `PLAYBOX_API_URL`. The build (non-PR) and deploy jobs fail early with a clear message listing any missing variable. PR builds use the placeholder origin `https://playbox.invalid`. The job is renamed "Deploy to VPS".
+- `deploy/https-vhost.conf` uses `server_name __PLAYBOX_DOMAIN__;`. CI fills it in from `PLAYBOX_WEB_URL` when installing the template for the first time. The rendered file passes `nginx -t` in an `nginx:1.27-alpine` container, rate-limit zones and `/health` block included.
+- `.env.production.example` and `README.md` use `playbox.example.com`. The README documents the variables and secrets and points at `deploy/OPERATIONS.md`.
+- **Note:** the old values remain in git history, on `main`, and as evidence in these reports. If the repository is public, consider that information already exposed.
+- **U17:** `.nvmrc` (24), `package.json` `engines.node >=22.22.2` (Wasp 0.22's minimum), and README instructions for Wasp 0.22.0 and Node 24.
+- **U13:** removed the unused `src/client/LoginPage.tsx` (U14 was fixed in T-04).

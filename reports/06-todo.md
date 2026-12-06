@@ -37,5 +37,5 @@ The order is risk first: production exposure, then revenue and integrity, then s
 - [x] **T-23** Enforce the full CSP; self-host fonts and the hero image (S-08, S-19).
 - [ ] **T-24** Variable booking length, overnight hours, holidays (F-14, F-15).
 - [ ] **T-25** Accessibility pass (font sizes, contrast, focus order), split `AdminDashboard.tsx`, un-minify CSS (U10, U16).
-- [ ] **T-26** Remove infrastructure details from the repo (S-17); Node version alignment (U17); remove dead code (U13, U14).
+- [x] **T-26** Remove infrastructure details from the repo (S-17); Node version alignment (U17); remove dead code (U13, U14). ***Owner:** before the next deploy, add the repository variables `PLAYBOX_VPS_HOST`, `PLAYBOX_VPS_USER`, `PLAYBOX_APP_DIR`, `PLAYBOX_WEB_URL`, and `PLAYBOX_API_URL`, using the values the old workflow hard-coded (see `.github/workflows/deploy.yml` on `main`).*
 - [ ] **T-27** Bangla localization (F-17); session timer and overtime alerts (F-16).

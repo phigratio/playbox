@@ -25,7 +25,7 @@
 | S-14 | Low | Recording a payment twice silently overwrote `paidAt` | Fixed |
 | S-15 | Low | CI supply chain: actions referenced by mutable tags; SSH host key not verified | Fixed (fingerprint secret optional) |
 | S-16 | Low | Nginx version disclosure (`Server: nginx/1.24.0 (Ubuntu)`) | Fixed in templates; Manual on host |
-| S-17 | Low | Infrastructure details committed to the repo (VPS IP, SSH user, deploy path) | Open |
+| S-17 | Low | Infrastructure details committed to the repo (VPS IP, SSH user, deploy path) | **Fixed on `Ares`** (T-26): moved to repository variables. **Owner must set them before the next deploy.** Older commits and these reports still mention them |
 | S-18 | Low | Session token kept in `localStorage` (Wasp default), so any XSS means account takeover | Mitigated (no XSS found; CSP report-only added) |
 | S-19 | Info | Third-party requests (Google Fonts, Unsplash) leak visitor IPs and add supply-chain surface | **Fixed** (T-23): fonts and the default hero image are self-hosted |
 | S-20 | Info | Default request body limit of 10 MB on the proxy for a JSON-only API | Fixed in template (1 MB) |

@@ -35,9 +35,21 @@ jobs:
           npm install --global @wasp.sh/wasp-cli@0.22.0
           wasp version
 
+      # Deployment settings live in GitHub repository variables, not in the repo (S-17, T-26).
+      - name: Check deployment variables
+        if: github.event_name != 'pull_request'
+        env:
+          PLAYBOX_API_URL: ${{ vars.PLAYBOX_API_URL }}
+        run: |
+          if [ -z "$PLAYBOX_API_URL" ]; then
+            echo "::error::Set the repository variable PLAYBOX_API_URL (e.g. https://playbox.example.com) before deploying."
+            exit 1
+          fi
+
       - name: Build backend and frontend
         env:
-          REACT_APP_API_URL: ${{ vars.PLAYBOX_API_URL || 'https://playbox.72.62.247.199.nip.io' }}
+          # Pull requests are built but never deployed, so a placeholder origin is fine there.
+          REACT_APP_API_URL: ${{ vars.PLAYBOX_API_URL || 'https://playbox.invalid' }}
         run: npm run build
 
       - name: Type-check and bundle the server (same step the Docker image runs)
@@ -67,12 +79,28 @@ jobs:
           retention-days: 3
 
   deploy:
-    name: Deploy to astareo-vps-1
+    name: Deploy to VPS
     needs: build
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: production
     steps:
+      - name: Check deployment variables
+        env:
+          HOST: ${{ vars.PLAYBOX_VPS_HOST }}
+          USER_NAME: ${{ vars.PLAYBOX_VPS_USER }}
+          WEB: ${{ vars.PLAYBOX_WEB_URL }}
+          API: ${{ vars.PLAYBOX_API_URL }}
+          APP_DIR: ${{ vars.PLAYBOX_APP_DIR }}
+        run: |
+          missing=""
+          [ -n "$HOST" ] || missing="$missing PLAYBOX_VPS_HOST"
+          [ -n "$USER_NAME" ] || missing="$missing PLAYBOX_VPS_USER"
+          [ -n "$WEB" ] || missing="$missing PLAYBOX_WEB_URL"
+          [ -n "$API" ] || missing="$missing PLAYBOX_API_URL"
+          [ -n "$APP_DIR" ] || missing="$missing PLAYBOX_APP_DIR"
+          if [ -n "$missing" ]; then echo "::error::Missing repository variables:$missing (Settings → Secrets and variables → Actions → Variables)"; exit 1; fi
+
       - name: Check deployment credential
         id: ssh-key
         env:
@@ -98,8 +126,8 @@ jobs:
         if: ${{ steps.ssh-key.outputs.ready == 'true' }}
         uses: appleboy/scp-action@917f8b81dfc1ccd331fef9e2d61bdc6c8be94634 # v0.1.7
         with:
-          host: ${{ vars.PLAYBOX_VPS_HOST || '72.62.247.199' }}
-          username: ${{ vars.PLAYBOX_VPS_USER || 'astareoadmin' }}
+          host: ${{ vars.PLAYBOX_VPS_HOST }}
+          username: ${{ vars.PLAYBOX_VPS_USER }}
           key: ${{ secrets.PLAYBOX_SSH_PRIVATE_KEY }}
           passphrase: ${{ secrets.PLAYBOX_SSH_PASSPHRASE }}
           fingerprint: ${{ secrets.PLAYBOX_SSH_FINGERPRINT }}
@@ -110,19 +138,20 @@ jobs:
         if: ${{ steps.ssh-key.outputs.ready == 'true' }}
         uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         env:
-          PLAYBOX_WEB_URL: ${{ vars.PLAYBOX_WEB_URL || 'https://playbox.72.62.247.199.nip.io' }}
-          PLAYBOX_API_URL: ${{ vars.PLAYBOX_API_URL || 'https://playbox.72.62.247.199.nip.io' }}
+          PLAYBOX_WEB_URL: ${{ vars.PLAYBOX_WEB_URL }}
+          PLAYBOX_API_URL: ${{ vars.PLAYBOX_API_URL }}
+          PLAYBOX_APP_DIR: ${{ vars.PLAYBOX_APP_DIR }}
         with:
-          host: ${{ vars.PLAYBOX_VPS_HOST || '72.62.247.199' }}
-          username: ${{ vars.PLAYBOX_VPS_USER || 'astareoadmin' }}
+          host: ${{ vars.PLAYBOX_VPS_HOST }}
+          username: ${{ vars.PLAYBOX_VPS_USER }}
           key: ${{ secrets.PLAYBOX_SSH_PRIVATE_KEY }}
           passphrase: ${{ secrets.PLAYBOX_SSH_PASSPHRASE }}
           fingerprint: ${{ secrets.PLAYBOX_SSH_FINGERPRINT }}
           command_timeout: 30m
-          envs: PLAYBOX_WEB_URL,PLAYBOX_API_URL
+          envs: PLAYBOX_WEB_URL,PLAYBOX_API_URL,PLAYBOX_APP_DIR
           script: |
             set -eu
-            APP_DIR="$HOME/projects/muqtu/playbox"
+            APP_DIR="${PLAYBOX_APP_DIR:?Set the repository variable PLAYBOX_APP_DIR}"
             mkdir -p "$APP_DIR"
             rm -rf "$APP_DIR/.wasp/build" "$APP_DIR/.wasp/out"
             tar -xzf /tmp/playbox-deploy.tar.gz -C "$APP_DIR"
@@ -130,7 +159,8 @@ jobs:
 
             cd "$APP_DIR"
             if [ ! -f /srv/infra/nginx/sites-available/playbox ]; then
-              cp deploy/https-vhost.conf /srv/infra/nginx/sites-available/playbox
+              DOMAIN="$(printf '%s' "$PLAYBOX_WEB_URL" | sed -E 's#^https?://([^/:]+).*#\1#')"
+              sed "s/__PLAYBOX_DOMAIN__/$DOMAIN/g" deploy/https-vhost.conf > /srv/infra/nginx/sites-available/playbox
             fi
             ln -sfn /srv/infra/nginx/sites-available/playbox /srv/infra/nginx/sites-enabled/playbox
             if [ ! -f .env.production ]; then

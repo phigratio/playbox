@@ -14,7 +14,7 @@ A Wasp operations and booking app for a gaming cafe. It keeps public customer bo
 
 ## Local Development
 
-Install Wasp 0.20 and Node.js 22.12 or newer. Copy `.env.server.example` to `.env.server`, set SMTP details and role allowlists, and copy `.env.client.example` to `.env.client`.
+Install the Wasp CLI 0.22.0 (`npm i -g @wasp.sh/wasp-cli@0.22.0`) and Node.js 24 (see `.nvmrc`; `engines` requires 22.22.2 or newer). Copy `.env.server.example` to `.env.server`, set SMTP details and role allowlists, and copy `.env.client.example` to `.env.client`.
 
 ```sh
 wasp start db
@@ -34,10 +34,13 @@ The included Compose stack is isolated from other apps and uses a private Postgr
 2. Build the client with the matching API origin: `REACT_APP_API_URL="$PLAYBOX_API_URL" npm run build`.
 3. Start the stack with `docker compose --env-file .env.production up -d --build`.
 
-`.github/workflows/deploy.yml` runs the build and API checks on pushes to `main`, then deploys and seeds the VPS. Add the GitHub Actions secret `PLAYBOX_SSH_PRIVATE_KEY`; `PLAYBOX_SSH_PASSPHRASE` is optional for an encrypted key. The first deployment generates unique demo passwords and stores them in `~/projects/muqtu/playbox/INITIAL_CREDENTIALS.txt` with mode `600`; this file is excluded from Git and Docker builds.
+`.github/workflows/deploy.yml` runs the build and API checks on pushes to `main`, then deploys and seeds the VPS. Add the GitHub Actions secret `PLAYBOX_SSH_PRIVATE_KEY`; `PLAYBOX_SSH_PASSPHRASE` is optional for an encrypted key. The first deployment generates unique demo passwords and stores them in `$PLAYBOX_APP_DIR/INITIAL_CREDENTIALS.txt` with mode `600`; this file is excluded from Git and Docker builds.
 
 The initial Prisma migration runs when the API container starts. Do not expose the admin login over plain HTTP for real customer data or passwords; configure an HTTPS domain/reverse proxy and set both public origins to that HTTPS host first. Update the email sender in `main.wasp` to an address verified by the SMTP provider before enabling staff signup.
 
-### HTTPS on astareo-vps-1
+### Deployment settings and HTTPS
 
-The current temporary host is `playbox.72.62.247.199.nip.io`, which resolves to the VPS. The deployment installs `deploy/https-vhost.conf` into the shared Nginx configuration. Nginx and Certbot require root, so a VPS admin must run `sudo nginx -t && sudo certbot --nginx --redirect -d playbox.72.62.247.199.nip.io --agree-tos --email <your-email> --non-interactive` once. After the certificate is issued, configure the GitHub secret `PLAYBOX_SSH_PRIVATE_KEY` and trigger the workflow; it rebuilds with HTTPS origins and binds the app containers to localhost. For a branded production URL, replace the nip.io hostname with a DNS name you control and point its A record at `72.62.247.199`.
+Host-specific settings are GitHub repository **variables** (Settings → Secrets and variables → Actions → Variables), not committed to the repo:
+`PLAYBOX_VPS_HOST`, `PLAYBOX_VPS_USER`, `PLAYBOX_APP_DIR` (deploy directory on the VPS), `PLAYBOX_WEB_URL`, and `PLAYBOX_API_URL` (both the public HTTPS origin, e.g. `https://playbox.example.com`). The deploy job stops with a clear error if any is missing. Secrets: `PLAYBOX_SSH_PRIVATE_KEY` (required), `PLAYBOX_SSH_PASSPHRASE` and `PLAYBOX_SSH_FINGERPRINT` (optional).
+
+On first install the workflow copies `deploy/https-vhost.conf` into the shared Nginx configuration with your domain filled in. Nginx and Certbot need root, so a VPS admin runs `sudo nginx -t && sudo certbot --nginx --redirect -d <your-domain> --agree-tos --email <your-email> --non-interactive` once. Operations (backups, restore, health checks): see `deploy/OPERATIONS.md`.

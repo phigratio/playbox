@@ -64,11 +64,11 @@
 | U10 | Many 8–9 px font sizes in the admin UI hurt legibility and accessibility (WCAG 1.4.4) | Medium | Open |
 | U11 | Bookings list is capped at 50 upcoming, with no past bookings, date filter, or search | Medium | **Fixed** (T-13): Bookings tab has a date range (quick ranges include past days), search by name, phone, or reference, a status filter, and 25-per-page paging |
 | U12 | The weekly revenue window starts at UTC midnight, not cafe-local midnight, and filters by check-in while charting by check-out | Low | Open |
-| U13 | `src/client/LoginPage.tsx` is unused (dead code) | Info | Open |
+| U13 | `src/client/LoginPage.tsx` is unused (dead code) | Info | **Fixed** (T-26): deleted |
 | U14 | The `settings` object in `scripts/api-smoke.mjs` has a duplicate `currency` key | Info | **Fixed** (T-04) |
 | U15 | All operations use `any`; no lint; no type-check in CI (Vite doesn't type-check) | Medium | **Partly fixed** (T-16): CI runs on PRs; the probes and a critical-level audit gate the build; the build type-checks `src/` (Wasp SDK `tsc`); public operations are typed and zod-validated. Staff and admin operations still take `any` behind manual validation; no linter yet |
 | U16 | Every CSS file is a single minified line in the source tree, which is unmaintainable | Low | Open |
-| U17 | Node version mismatch: CI 24.22.1 vs README 22.12 | Low | Open |
+| U17 | Node version mismatch: CI 24.22.1 vs README 22.12 | Low | **Fixed** (T-26): `.nvmrc` 24, `engines` >= 22.22.2 (Wasp 0.22 minimum), README updated; CI stays on 24.22.1 |
 | U18 | Opening hours past midnight can't be configured (`openingTime < closingTime` enforced) | Low | Open (feature) |
 | U19 | Walk-in capacity counts active visits only; booking check-in doesn't check capacity at all | Medium | **Fixed** (T-10): one occupancy model. Booking check-in swaps the booking's reservation for its visit, so its capacity is unchanged |
 | U20 | Check-out has no confirmation; one mis-tap bills the guest and ends the session with no undo | Medium | **Fixed** (T-12): check-out asks for confirmation |
