@@ -59,11 +59,27 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     await page.waitForSelector(".slot-button", { timeout: 10000 });
     await page.locator(".slot-button").nth(1).click();
     await page.fill('input[autocomplete="name"]', "E2E Walker");
-    await page.fill('input[autocomplete="tel"]', `+8801${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`); // fresh number: 3 upcoming online bookings per phone
+    globalThis.guestPhone = `+8801${String(Math.floor(Math.random() * 1e9)).padStart(9, "0")}`; // fresh number: 3 upcoming online bookings per phone
+    await page.fill('input[autocomplete="tel"]', globalThis.guestPhone);
     await page.click(".submit-booking");
     await page.waitForSelector(".booking-notice.success", { timeout: 10000 });
     await shot(page, "booked");
     return true;
+  });
+  await check("guest manages the booking by reference + phone and cancels it (T-21)", async () => {
+    await page.getByRole("link", { name: "Manage or cancel" }).click();
+    await page.waitForURL(/my-booking\?ref=/);
+    await page.fill('input[type="tel"]', globalThis.guestPhone);
+    await page.click('button[type="submit"]');
+    await page.waitForSelector(".lookup-result", { timeout: 8000 });
+    if (!(await page.locator(".lookup-result").innerText()).includes("E2E Walker")) throw new Error("wrong booking shown");
+    await page.getByRole("button", { name: "Cancel this booking" }).click();
+    await page.waitForSelector(".booking-notice.success", { timeout: 8000 });
+    await shot(page, "lookup");
+    await page.fill('input[type="tel"]', "01700000000");
+    await page.click('button[type="submit"]');
+    await page.waitForSelector(".booking-notice.error", { timeout: 8000 }); // wrong phone: not found
+    await page.goto(`${BASE}/book`);
   });
   await check("booking page rejects a 1-char name client-side or server-side", async () => {
     await page.fill('input[autocomplete="name"]', "x");
@@ -72,7 +88,7 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     return disabled || !(await page.locator(".booking-notice.success").isVisible());
   });
   await check("anonymous /admin shows sign-in prompt", async () => { await page.goto(`${BASE}/admin`); await page.waitForURL(/login/, { timeout: 10000 }); return true; });
-  await check("public pages: no console errors", async () => { if (page.consoleErrors.length) throw new Error(page.consoleErrors.join(" | ")); });
+  await check("public pages: no unexpected console errors", async () => { const unexpected = page.consoleErrors.filter((e) => !/404 \(Not Found\)|couldn't find a booking/.test(e)); if (unexpected.length) throw new Error(unexpected.join(" | ")); });
   await ctx.close();
 }
 

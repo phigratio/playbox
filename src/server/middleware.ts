@@ -16,6 +16,9 @@ const RULES: Record<string, Rule> = {
   "/auth/email/verify-email": { capacity: 10, perMs: 10 * MINUTE },
   "/operations/create-booking": { capacity: 10, perMs: 10 * MINUTE },
   "/operations/change-own-password": { capacity: 5, perMs: 10 * MINUTE },
+  // Reference + phone lookups (T-21): tight enough that guessing a 32-bit reference is hopeless.
+  "/operations/lookup-booking": { capacity: 10, perMs: 10 * MINUTE },
+  "/operations/cancel-booking-by-reference": { capacity: 5, perMs: 10 * MINUTE },
 };
 
 export const LOCKOUT = { maxFailures: 5, windowMs: 15 * MINUTE, lockMs: 15 * MINUTE };

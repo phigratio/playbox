@@ -4,6 +4,7 @@ import { audit, changedFields } from "./audit";
 import { withExclusiveLock } from "./db";
 import { bookingInputSchema, parseInput, slotQuerySchema, type BookingInput, type SlotQuery } from "./schemas";
 import type { CreateBooking, GetAvailableSlots } from "wasp/server/operations";
+import { emailSender } from "wasp/server/email";
 
 const DEFAULT_SETTINGS = {
   id: "default",
@@ -361,8 +362,35 @@ export const getAvailableSlots: GetAvailableSlots<SlotQuery, any> = async (rawAr
   return { settings, service, slots };
 };
 
-export const createBooking: CreateBooking<BookingInput, any> = async (rawArgs, context: any) =>
-  createBookingRecord(parseInput(bookingInputSchema, rawArgs), context, "ONLINE");
+export const createBooking: CreateBooking<BookingInput, any> = async (rawArgs, context: any) => {
+  const booking = await createBookingRecord(parseInput(bookingInputSchema, rawArgs), context, "ONLINE");
+  // Best effort, after the booking has committed: never fails or delays the booking itself (T-21).
+  if (booking.userId && context.user?.email) void sendBookingConfirmation(context, booking, context.user.email);
+  return booking;
+};
+
+async function sendBookingConfirmation(context: any, booking: any, to: string) {
+  try {
+    const settings = await getSettings(context);
+    const reference = booking.id.slice(0, 8).toUpperCase();
+    const when = `${new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(booking.bookingDay))} at ${booking.startTime}`;
+    const lines = [
+      `You're booked at ${settings.brandName}.`,
+      `${booking.serviceName} × ${booking.units} for ${booking.partySize} ${booking.partySize === 1 ? "player" : "players"}, ${when}.`,
+      `Reference: ${reference}`,
+      `Manage or cancel it (until ${SELF_CANCEL_CUTOFF_MINUTES} minutes before) from My bookings, or with your reference and phone number on the booking lookup page.`,
+      settings.address ? `Find us: ${settings.address}` : "",
+    ].filter(Boolean);
+    await emailSender.send({
+      to,
+      subject: `Your ${settings.brandName} booking ${reference}`,
+      text: lines.join("\n\n"),
+      html: lines.map((line) => `<p>${line.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string)}</p>`).join(""),
+    });
+  } catch (error) {
+    console.error("[booking] confirmation email failed", error instanceof Error ? error.message : error);
+  }
+}
 
 // Decimal columns arrive as Prisma.Decimal; the client expects plain numbers.
 const presentVisit = (visit: any) => ({
@@ -955,4 +983,51 @@ export const cancelMyBooking = async (args: any, context: any) => {
   const updated = await context.entities.Booking.update({ where: { id }, data: { status: "CANCELLED" } });
   await audit(context, { action: "booking.cancel.self", entity: "Booking", entityId: id, summary: `Customer cancelled: ${booking.name}, ${booking.serviceName}, ${dayLabel(booking.bookingDay)} ${booking.startTime}` });
   return { id: updated.id, status: updated.status };
+};
+
+// ---- Guest self-service by reference (T-21, F-06) ---------------------------------------------------
+// A guest proves it's their booking with the 8-character reference AND the phone number used to book.
+// Both endpoints are rate-limited per IP in middleware.ts, so the 32-bit reference can't be brute-forced.
+async function findByReference(context: any, args: any) {
+  const reference = String(args?.reference ?? "").trim().replace(/^ref\s*/i, "").toLowerCase();
+  const phone = String(args?.phone ?? "").trim();
+  if (!/^[0-9a-f]{8}$/.test(reference) || !isValidPhone(phone)) throw new HttpError(400, "Enter the 8-character reference and the phone number you booked with.");
+  const matches = await context.entities.Booking.findMany({ where: { id: { startsWith: reference }, phoneKey: phoneKey(phone) }, take: 2 });
+  if (matches.length !== 1) throw new HttpError(404, "We couldn't find a booking with that reference and phone number.");
+  return matches[0];
+}
+
+function minutesUntilStart(booking: any, timeZone: string) {
+  const now = new Date();
+  return (dayFromKey(dayLabel(booking.bookingDay)).getTime() - dayFromKey(dateKeyInZone(now, timeZone)).getTime()) / 60000 + clockToMinutes(booking.startTime) - clockMinutesInZone(now, timeZone);
+}
+
+export const lookupBooking = async (args: any, context: any) => {
+  const booking = await findByReference(context, args);
+  const settings = await getSettings(context);
+  const minutesUntil = minutesUntilStart(booking, settings.timeZone);
+  return {
+    reference: booking.id.slice(0, 8).toUpperCase(),
+    name: booking.name,
+    serviceName: booking.serviceName,
+    units: booking.units,
+    partySize: booking.partySize,
+    date: dayLabel(booking.bookingDay),
+    startTime: booking.startTime,
+    status: booking.status,
+    canCancel: booking.status === "CONFIRMED" && minutesUntil >= SELF_CANCEL_CUTOFF_MINUTES,
+    cafePhone: settings.phone,
+  };
+};
+
+export const cancelBookingByReference = async (args: any, context: any) => {
+  const booking = await findByReference(context, args);
+  if (booking.status !== "CONFIRMED") throw new HttpError(409, "This booking can no longer be cancelled.");
+  const settings = await getSettings(context);
+  if (minutesUntilStart(booking, settings.timeZone) < SELF_CANCEL_CUTOFF_MINUTES) {
+    throw new HttpError(409, `Bookings can be cancelled online until ${SELF_CANCEL_CUTOFF_MINUTES} minutes before they start. Please call the cafe.`);
+  }
+  await context.entities.Booking.update({ where: { id: booking.id }, data: { status: "CANCELLED" } });
+  await audit(context, { action: "booking.cancel.self", entity: "Booking", entityId: booking.id, summary: `Guest cancelled by reference: ${booking.name}, ${booking.serviceName}, ${dayLabel(booking.bookingDay)} ${booking.startTime}` });
+  return { reference: booking.id.slice(0, 8).toUpperCase(), status: "CANCELLED" };
 };

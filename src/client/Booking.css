@@ -2,3 +2,11 @@
 
 /* Turnstile slot (T-09) */
 .turnstile-slot{margin-top:14px;min-height:65px}
+
+/* Booking lookup (T-21) */
+.lookup-layout{display:grid;justify-items:center;padding:40px 0 60px}
+.lookup-form{width:min(560px,100%)}
+.lookup-result{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+.lookup-result h3{margin:0 0 6px;font-family:"Barlow Condensed",sans-serif;font-size:26px}
+.lookup-result p{margin:0 0 10px;font-size:13px}
+.manage-link{margin-left:auto;color:var(--blue);font-weight:700;white-space:nowrap}

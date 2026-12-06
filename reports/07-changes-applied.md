@@ -213,3 +213,10 @@
 - **`getMyBookings`** (any signed-in user): the user's last 50 bookings with reference, status, `upcoming`, and `canCancel`. **`cancelMyBooking`**: only the owner (other people's bookings get the same 404 as a missing one, so ids can't be probed), only `CONFIRMED`, and only until `SELF_CANCEL_CUTOFF_MINUTES` (60) before the start. Audited as `booking.cancel.self`; the slot frees up immediately.
 - **UI:** `/account` → **My bookings** (status badge, Cancel with confirmation, cutoff note with the cafe phone). The booking page tells signed-in customers the booking will appear there.
 - **Tests:** probe Q32 (linking, own cancel works, another customer's cancel is refused). e2e: customer books → finds it by reference under My bookings → cancels → sees "cancelled" (33/33).
+
+## T-21: booking lookup and confirmation (2026-12-06)
+- **`lookupBooking` / `cancelBookingByReference`** (public): need the 8-character reference (a leading "Ref" and any case are accepted) **and** the phone number in any format (matched by `phoneKey`). The response is the same 404 for a wrong reference or a wrong phone. Cancelling follows the same 60-minute cutoff as My bookings and is audited (`booking.cancel.self`, no actor).
+- **Rate limits** (`middleware.ts`): lookups 10 and cancels 5 per 10 minutes per IP. With 2³² references *and* a phone match required, guessing is impractical.
+- **`/my-booking`** page (`BookingLookupPage.tsx`): a reference and phone form, then the booking card with **Cancel this booking**, or "too close to the start, call …". The booking confirmation on `/book` now has a **Manage or cancel** link that pre-fills the reference.
+- **Confirmation email:** after a signed-in customer's online booking commits, `emailSender.send` runs in the background with service, time, reference, and how to cancel. Failures are only logged (seen locally, where SMTP isn't running, with the booking unaffected). It needs real SMTP in production (S-10).
+- **Tests:** probe Q33. e2e: a guest books → Manage or cancel → enters phone → cancels; a wrong phone shows "not found" (34/34).

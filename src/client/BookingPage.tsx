@@ -85,7 +85,7 @@ export default function BookingPage() {
           </div>
           {user && <p className="booking-account-note">Signed in: this booking will appear in <a href="/account">My bookings</a>, where you can cancel it.</p>}
           <Turnstile onToken={onTurnstileToken} resetKey={turnstileReset} />
-          {notice && <p className={`booking-notice ${reference ? "success" : "error"}`} role="status">{reference && <Check size={17} />} {notice}{reference && <strong> Ref {reference}</strong>}</p>}
+          {notice && <p className={`booking-notice ${reference ? "success" : "error"}`} role="status">{reference && <Check size={17} />} {notice}{reference && <strong> Ref {reference}</strong>}{reference && <a className="manage-link" href={`/my-booking?ref=${reference}`}>Manage or cancel</a>}</p>}
           <button className="button button-primary submit-booking" type="submit" disabled={!selectedTime || !availability.data?.slots?.some((slot: any) => slot.startTime === selectedTime) || (!!turnstileSiteKey && !turnstileToken)}>{reference ? "Book another slot" : "Confirm booking"}<ArrowUpRight size={17} /></button>
           <p className="booking-footnote">Booking is free. Pay for your session and snacks at the cafe.</p>
         </form>

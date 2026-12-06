@@ -102,6 +102,12 @@ page ReceiptPage {
   component: import ReceiptPage from "@src/client/ReceiptPage"
 }
 
+route BookingLookupRoute { path: "/my-booking", to: BookingLookupPage }
+page BookingLookupPage {
+  authRequired: false,
+  component: import BookingLookupPage from "@src/client/BookingLookupPage"
+}
+
 route AdminRoute { path: "/admin", to: AdminPage }
 page AdminPage {
   authRequired: true,
@@ -200,6 +206,16 @@ query getMyBookings {
 
 action cancelMyBooking {
   fn: import { cancelMyBooking } from "@src/server/operations",
+  entities: [CafeSettings, Booking, AuditLog]
+}
+
+query lookupBooking {
+  fn: import { lookupBooking } from "@src/server/operations",
+  entities: [CafeSettings, Booking]
+}
+
+action cancelBookingByReference {
+  fn: import { cancelBookingByReference } from "@src/server/operations",
   entities: [CafeSettings, Booking, AuditLog]
 }
 
