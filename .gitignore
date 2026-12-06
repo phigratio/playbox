@@ -12,3 +12,5 @@ INITIAL_CREDENTIALS.txt
 *.log
 uploads/
 coverage/
+.venv/
+e2e-shots/

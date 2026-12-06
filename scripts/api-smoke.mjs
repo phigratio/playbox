@@ -12,6 +12,7 @@ Object.assign(process.env, {
   STAFF_EMAILS: process.env.STAFF_EMAILS ?? "staff@example.com",
 });
 
+await import("./ts-resolve.mjs");
 const operations = await import("../src/server/operations.ts");
 const { getEmailUserFields } = await import("../src/server/userSignupFields.ts");
 assert.equal(await getEmailUserFields.role({ email: "admin@example.com" }), "ADMIN");
@@ -39,7 +40,6 @@ const settings = {
   openDays: "0,1,2,3,4,5,6",
   slotMinutes: 60,
   capacity: 2,
-  currency: "BDT",
 };
 const bookings = [];
 const services = [{ id: "default-ps5", name: "PS5 station", billingUnit: "HOURLY", price: 250, durationMinutes: 60, capacity: 2, active: true }];
@@ -56,6 +56,7 @@ const context = {
     },
     Booking: {
       findMany: async ({ where }) => bookings.filter((booking) => (!where.startTime || booking.startTime === where.startTime) && (!where.serviceId || booking.serviceId === where.serviceId) && booking.status !== "CANCELLED"),
+      count: async ({ where }) => bookings.filter((booking) => booking.phoneKey === where.phoneKey && booking.source === where.source && booking.status !== "CANCELLED").length,
       create: async ({ data }) => {
         const booking = { id: `booking-${bookings.length + 1}`, status: "CONFIRMED", ...data };
         bookings.push(booking);
@@ -93,6 +94,8 @@ assert.equal(phoneBooking.source, "PHONE");
 const walkInContext = {
   user: { role: "ADMIN" },
   entities: {
+    CafeSettings: { findUnique: async () => settings },
+    Booking: { findMany: async () => [] },
     CafeService: { findUnique: async () => services[0] },
     Visit: {
       findMany: async () => [],
@@ -105,7 +108,7 @@ assert.equal(walkIn.serviceName, "PS5 station");
 await assert.rejects(
   operations.checkInGuest({ name: "Full floor", phone: "+880170000005", partySize: 2, serviceId: "default-ps5", units: 1 }, {
     ...walkInContext,
-    entities: { ...walkInContext.entities, Visit: { ...walkInContext.entities.Visit, findMany: async () => [{ units: 2 }] } },
+    entities: { ...walkInContext.entities, Visit: { ...walkInContext.entities.Visit, findMany: async () => [{ serviceId: "default-ps5", units: 2, partySize: 1, checkInAt: new Date() }] } },
   }),
   /at capacity right now/,
 );
@@ -145,6 +148,7 @@ let savedBill;
 const checkOutContext = {
   user: { role: "ADMIN" },
   entities: {
+    CafeSettings: { findUnique: async () => settings },
     Visit: {
       findUnique: async () => ({
         id: "visit-1",
@@ -168,3 +172,19 @@ assert.equal(savedBill.serviceSubtotal, 1000);
 assert.equal(savedBill.snackSubtotal, 160);
 
 console.log("API smoke checks passed: public data, service slots/capacity, online and phone booking, admin authorization, and service-plus-snack billing.");
+
+// Rate-limit client identification (T-06): X-Real-IP is trusted only from loopback/private peers.
+const { clientIp, takeToken } = await import("../src/server/middleware.ts");
+const fakeReq = (remoteAddress, realIp) => ({ socket: { remoteAddress }, headers: realIp ? { "x-real-ip": realIp } : {} });
+assert.equal(clientIp(fakeReq("8.8.8.8", "1.2.3.4")), "8.8.8.8", "public peer cannot spoof X-Real-IP");
+assert.equal(clientIp(fakeReq("::ffff:8.8.4.4", "1.2.3.4")), "8.8.4.4");
+assert.equal(clientIp(fakeReq("127.0.0.1", "1.2.3.4")), "1.2.3.4");
+assert.equal(clientIp(fakeReq("::ffff:172.18.0.1", "5.6.7.8")), "5.6.7.8", "docker bridge peer is trusted");
+assert.equal(clientIp(fakeReq("172.32.0.1", "5.6.7.8")), "172.32.0.1", "172.32/16 is public");
+assert.equal(clientIp(fakeReq("10.0.0.5")), "10.0.0.5");
+const rule = { capacity: 2, perMs: 60_000 };
+assert.equal(takeToken("smoke", rule, 0), 0);
+assert.equal(takeToken("smoke", rule, 0), 0);
+assert.ok(takeToken("smoke", rule, 0) > 0, "third request in the same instant is limited");
+assert.equal(takeToken("smoke", rule, 30_000), 0, "a token refills after perMs / capacity");
+console.log("Rate-limit helpers: client IP trust rules and token bucket behave as expected.");

@@ -12,6 +12,7 @@ enum BookingStatus {
   CHECKED_IN
   COMPLETED
   CANCELLED
+  NO_SHOW
 }
 
 enum BookingSource {
@@ -41,6 +42,12 @@ model User {
   email     String?  @unique
   role      UserRole @default(CUSTOMER)
   createdAt DateTime @default(now())
+  // Deactivated accounts cannot sign in or use staff actions (S-09).
+  disabled  Boolean  @default(false)
+  disabledAt DateTime?
+  // Set when an admin creates the account or resets its password; cleared when the user picks their own.
+  mustChangePassword Boolean @default(false)
+  bookings  Booking[]
 }
 
 model CafeSettings {
@@ -61,6 +68,11 @@ model CafeSettings {
   openDays       String   @default("0,1,2,3,4,5,6")
   slotMinutes    Int      @default(60)
   capacity       Int      @default(32)
+  // How many minutes before the booked start a guest may be checked in (T-11).
+  checkInEarlyMinutes Int @default(30)
+  // Billing policy for hourly services (T-15, Q14). Defaults keep the original rule: whole hours, no grace.
+  billingGraceMinutes     Int @default(0)
+  billingIncrementMinutes Int @default(60)
   updatedAt      DateTime @updatedAt
 }
 
@@ -84,8 +96,16 @@ model Booking {
   visit      Visit?
   service    CafeService   @relation(fields: [serviceId], references: [id], onDelete: Restrict)
 
+  // Last 10 digits of the phone number, so "+880 1712-345678" and "01712345678" match (T-09).
+  phoneKey   String?
+  // Set when a signed-in customer books online, so they can see and cancel it (T-20, F-05).
+  userId     String?
+  user       User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+
   @@index([bookingDay, status])
   @@index([phone])
+  @@index([phoneKey, bookingDay])
+  @@index([userId, bookingDay])
 }
 
 model Visit {
@@ -102,11 +122,17 @@ model Visit {
   checkInAt    DateTime           @default(now())
   checkOutAt   DateTime?
   billedHours  Int?
+  // Billed duration in minutes (supports 15/30-minute increments); billedHours is kept for older readers.
+  billedMinutes Int?
   serviceSubtotal Decimal?         @db.Decimal(10, 2)
   snackSubtotal   Decimal?         @db.Decimal(10, 2)
   billTotal    Decimal?           @db.Decimal(10, 2)
   payment      VisitPaymentStatus @default(UNPAID)
   paidAt       DateTime?
+  // Bill adjustments and settlement (T-19, F-08, F-09). billTotal is already net of discountAmount.
+  discountAmount Decimal?           @db.Decimal(10, 2)
+  discountReason String?
+  paymentMethod  PaymentMethod?
   createdAt    DateTime           @default(now())
   booking      Booking?           @relation(fields: [bookingId], references: [id])
   service      CafeService        @relation(fields: [serviceId], references: [id], onDelete: Restrict)
@@ -153,4 +179,45 @@ model SnackOrder {
   snackItem   SnackItem @relation(fields: [snackItemId], references: [id])
 
   @@index([visitId])
+}
+
+// Failed sign-in attempts per email address, kept in the database so lockouts survive restarts (T-06).
+model LoginThrottle {
+  email         String    @id
+  failures      Int       @default(0)
+  lastFailureAt DateTime  @default(now())
+  lockedUntil   DateTime?
+}
+
+// Who did what, for staff and admin actions, sign-ins, and lockouts (S-07, F-04, T-07).
+model AuditLog {
+  id         String   @id @default(uuid())
+  createdAt  DateTime @default(now())
+  actorId    String?
+  actorEmail String?
+  actorRole  String?
+  action     String
+  entity     String
+  entityId   String?
+  summary    String
+  details    Json?
+
+  @@index([createdAt])
+  @@index([entity, entityId])
+  @@index([action, createdAt])
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  BKASH
+  NAGAD
+  OTHER
+}
+
+// Days the cafe is closed for bookings, e.g. public holidays (T-24, F-15).
+model ClosedDay {
+  date      DateTime @id @db.Date
+  note      String?
+  createdAt DateTime @default(now())
 }

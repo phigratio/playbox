@@ -4,6 +4,8 @@
 INITIAL_CREDENTIALS.txt
 *.log
 uploads
-.wasp/out
-.wasp/build/server/node_modules
-.wasp/build/web-app/node_modules
+# The web image only needs the built client; the API image is built from .wasp/out (its own context).
+.wasp/out/*
+!.wasp/out/web-app
+.wasp/out/web-app/*
+!.wasp/out/web-app/build

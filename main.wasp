@@ -1,8 +1,11 @@
 app Playbox {
   wasp: {
-    version: "^0.20.0"
+    version: "^0.22.0"
   },
   title: "Playbox",
+  head: [
+    "<link rel='icon' type='image/svg+xml' href='/favicon.svg' />",
+  ],
   db: {
     seeds: [
       import { seedPlaybox } from "@src/server/seed",
@@ -25,11 +28,16 @@ app Playbox {
         userSignupFields: import { getEmailUserFields } from "@src/server/userSignupFields"
       }
     },
+    onBeforeLogin: import { onBeforeLogin } from "@src/server/authHooks",
+    onAfterLogin: import { onAfterLogin } from "@src/server/authHooks",
     onAuthFailedRedirectTo: "/login",
     onAuthSucceededRedirectTo: "/"
   },
   client: {
     rootComponent: import App from "@src/client/App"
+  },
+  server: {
+    middlewareConfigFn: import { serverMiddlewareFn } from "@src/server/middleware"
   },
   emailSender: {
     provider: SMTP,
@@ -82,6 +90,24 @@ page PasswordResetPage {
   component: import { PasswordResetPage } from "@src/client/AuthPages"
 }
 
+route AccountRoute { path: "/account", to: AccountPage }
+page AccountPage {
+  authRequired: true,
+  component: import AccountPage from "@src/client/AccountPage"
+}
+
+route ReceiptRoute { path: "/receipt/:visitId", to: ReceiptPage }
+page ReceiptPage {
+  authRequired: true,
+  component: import ReceiptPage from "@src/client/ReceiptPage"
+}
+
+route BookingLookupRoute { path: "/my-booking", to: BookingLookupPage }
+page BookingLookupPage {
+  authRequired: false,
+  component: import BookingLookupPage from "@src/client/BookingLookupPage"
+}
+
 route AdminRoute { path: "/admin", to: AdminPage }
 page AdminPage {
   authRequired: true,
@@ -95,12 +121,12 @@ query getPublicCafeData {
 
 query getAvailableSlots {
   fn: import { getAvailableSlots } from "@src/server/operations",
-  entities: [CafeSettings, Booking, CafeService]
+  entities: [CafeSettings, Booking, Visit, CafeService, ClosedDay]
 }
 
 action createBooking {
   fn: import { createBooking } from "@src/server/operations",
-  entities: [CafeSettings, Booking, CafeService]
+  entities: [CafeSettings, Booking, Visit, CafeService, AuditLog, ClosedDay]
 }
 
 query getAdminOverview {
@@ -108,47 +134,155 @@ query getAdminOverview {
   entities: [CafeSettings, Booking, Visit, SnackItem, SnackOrder, CafeService]
 }
 
+query listBookings {
+  fn: import { listBookings } from "@src/server/operations",
+  entities: [CafeSettings, Booking, Visit]
+}
+
 action createPhoneBooking {
   fn: import { createPhoneBooking } from "@src/server/operations",
-  entities: [CafeSettings, Booking, CafeService]
+  entities: [CafeSettings, Booking, Visit, CafeService, AuditLog, ClosedDay]
 }
 
 action checkInGuest {
   fn: import { checkInGuest } from "@src/server/operations",
-  entities: [CafeSettings, Booking, Visit, CafeService]
+  entities: [CafeSettings, Booking, Visit, CafeService, AuditLog]
 }
 
 action checkOutGuest {
   fn: import { checkOutGuest } from "@src/server/operations",
-  entities: [Visit, SnackOrder]
+  entities: [CafeSettings, Visit, SnackOrder, Booking, AuditLog]
 }
 
 action addSnackCharge {
   fn: import { addSnackCharge } from "@src/server/operations",
-  entities: [Visit, SnackItem, SnackOrder]
+  entities: [Visit, SnackItem, SnackOrder, AuditLog]
 }
 
 action markVisitPaid {
   fn: import { markVisitPaid } from "@src/server/operations",
-  entities: [Visit]
+  entities: [Visit, AuditLog]
 }
 
 action updateCafeSettings {
   fn: import { updateCafeSettings } from "@src/server/operations",
-  entities: [CafeSettings]
+  entities: [CafeSettings, AuditLog]
 }
 
 action saveSnackItem {
   fn: import { saveSnackItem } from "@src/server/operations",
-  entities: [SnackItem]
+  entities: [SnackItem, AuditLog]
 }
 
 action saveCafeService {
   fn: import { saveCafeService } from "@src/server/operations",
-  entities: [CafeService]
+  entities: [CafeService, AuditLog]
+}
+
+action cancelBookingsByPhone {
+  fn: import { cancelBookingsByPhone } from "@src/server/operations",
+  entities: [CafeSettings, Booking, AuditLog]
+}
+
+action removeSnackCharge {
+  fn: import { removeSnackCharge } from "@src/server/operations",
+  entities: [Visit, SnackOrder, AuditLog]
+}
+
+action applyDiscount {
+  fn: import { applyDiscount } from "@src/server/operations",
+  entities: [Visit, AuditLog]
+}
+
+query getReceipt {
+  fn: import { getReceipt } from "@src/server/operations",
+  entities: [CafeSettings, Visit, SnackOrder]
+}
+
+query getMyBookings {
+  fn: import { getMyBookings } from "@src/server/operations",
+  entities: [CafeSettings, Booking]
+}
+
+action cancelMyBooking {
+  fn: import { cancelMyBooking } from "@src/server/operations",
+  entities: [CafeSettings, Booking, AuditLog]
+}
+
+query lookupBooking {
+  fn: import { lookupBooking } from "@src/server/operations",
+  entities: [CafeSettings, Booking]
+}
+
+action cancelBookingByReference {
+  fn: import { cancelBookingByReference } from "@src/server/operations",
+  entities: [CafeSettings, Booking, AuditLog]
+}
+
+query getReport {
+  fn: import { getReport } from "@src/server/operations",
+  entities: [CafeSettings, Visit, SnackOrder]
+}
+
+query listClosedDays {
+  fn: import { listClosedDays } from "@src/server/operations",
+  entities: [CafeSettings, ClosedDay]
+}
+
+action addClosedDay {
+  fn: import { addClosedDay } from "@src/server/operations",
+  entities: [ClosedDay, Booking, AuditLog]
+}
+
+action removeClosedDay {
+  fn: import { removeClosedDay } from "@src/server/operations",
+  entities: [ClosedDay, AuditLog]
 }
 
 action updateBookingStatus {
   fn: import { updateBookingStatus } from "@src/server/operations",
-  entities: [Booking]
+  entities: [CafeSettings, CafeService, Booking, Visit, AuditLog, ClosedDay]
+}
+
+// Team and passwords (T-03). Auth tables are reached through the Prisma client inside these operations.
+query listTeam {
+  fn: import { listTeam } from "@src/server/team",
+  entities: [User]
+}
+
+action setUserRole {
+  fn: import { setUserRole } from "@src/server/team",
+  entities: [User, AuditLog]
+}
+
+action setUserDisabled {
+  fn: import { setUserDisabled } from "@src/server/team",
+  entities: [User, AuditLog]
+}
+
+action resetUserPassword {
+  fn: import { resetUserPassword } from "@src/server/team",
+  entities: [User, AuditLog]
+}
+
+action createTeamMember {
+  fn: import { createTeamMember } from "@src/server/team",
+  entities: [User, AuditLog]
+}
+
+action changeOwnPassword {
+  fn: import { changeOwnPassword } from "@src/server/team",
+  entities: [User, AuditLog]
+}
+
+query listAuditLog {
+  fn: import { listAuditLog } from "@src/server/team",
+  entities: [AuditLog]
+}
+
+// Uptime / container health: checks the database too (T-17).
+api healthCheck {
+  fn: import { healthCheck } from "@src/server/health",
+  httpRoute: (GET, "/health"),
+  auth: false
 }

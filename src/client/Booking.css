@@ -1,1 +1,59 @@
-.booking-service-fields{grid-template-columns:1fr;margin-bottom:12px}.units-field{grid-template-columns:minmax(0,.62fr) 1fr;align-items:end;margin-top:12px}.units-field p{margin:0 0 2px;color:var(--muted);font-size:10px;line-height:1.45}@media(max-width:650px){.units-field{grid-template-columns:1fr}.units-field p{margin-top:-3px}}
+.booking-service-fields {
+  grid-template-columns: 1fr;
+  margin-bottom: 12px;
+}
+.units-field {
+  grid-template-columns: minmax(0, 0.62fr) 1fr;
+  align-items: end;
+  margin-top: 12px;
+}
+.units-field p {
+  margin: 0 0 2px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+@media (max-width: 650px) {
+  .units-field {
+    grid-template-columns: 1fr;
+  }
+  .units-field p {
+    margin-top: -3px;
+  }
+}
+
+/* Turnstile slot (T-09) */
+.turnstile-slot {
+  margin-top: 14px;
+  min-height: 65px;
+}
+
+/* Booking lookup (T-21) */
+.lookup-layout {
+  display: grid;
+  justify-items: center;
+  padding: 40px 0 60px;
+}
+.lookup-form {
+  width: min(560px, 100%);
+}
+.lookup-result {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.lookup-result h3 {
+  margin: 0 0 6px;
+  font-family: "Barlow Condensed", sans-serif;
+  font-size: 26px;
+}
+.lookup-result p {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+.manage-link {
+  margin-left: auto;
+  color: var(--blue);
+  font-weight: 700;
+  white-space: nowrap;
+}

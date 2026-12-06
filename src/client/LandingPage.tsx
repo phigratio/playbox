@@ -7,6 +7,21 @@ import "./MobileNav.css";
 
 const money = (amount: number, currency = "BDT") => new Intl.NumberFormat("en-BD", { style: "currency", currency, maximumFractionDigits: 0 }).format(amount);
 
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+// "daily", a run such as "Sat–Thu" (wrapping across the week), or a list such as "Fri, Sat" (U05).
+function openDaysLabel(openDays?: string | null) {
+  const days = [...new Set(String(openDays ?? "0,1,2,3,4,5,6").split(",").filter((d) => /^[0-6]$/.test(d)).map(Number))].sort();
+  if (days.length === 7) return "daily";
+  if (!days.length) return "currently closed";
+  for (let start = 0; start < 7; start++) {
+    if (!days.includes(start) || days.includes((start + 6) % 7)) continue; // a run starts where the previous day is closed
+    const run = Array.from({ length: days.length }, (_, i) => (start + i) % 7);
+    if (days.length >= 3 && run.every((d) => days.includes(d))) return `${DAY_NAMES[run[0]]}–${DAY_NAMES[run[run.length - 1]]}`;
+  }
+  return days.map((d) => DAY_NAMES[d]).join(", ");
+}
+
 export default function LandingPage() {
   const { data: currentUser } = useAuth();
   const canOpenConsole = currentUser?.role === "ADMIN" || currentUser?.role === "STAFF";
@@ -68,7 +83,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="visit-band" id="visit"><div className="wrap visit-content"><div><p className="eyebrow">Find the floor</p><h2>Your seat is<br />waiting.</h2></div><div className="visit-details"><p><MapPin size={18} /> {settings?.address || "Playbox Gaming Cafe"}</p><p><Clock3 size={18} /> {settings?.openingTime ?? "12:00"} to {settings?.closingTime ?? "23:00"}, daily</p><a href={`tel:${phone.replace(/[^+\d]/g, "")}`}><Phone size={18} /> {phone}</a><a className="button button-light" href="/book">Choose a time <ArrowUpRight size={17} /></a></div><div className="visit-graphic" aria-hidden="true">P<span>+</span></div></div></section>
+      <section className="visit-band" id="visit"><div className="wrap visit-content"><div><p className="eyebrow">Find the floor</p><h2>Your seat is<br />waiting.</h2></div><div className="visit-details"><p><MapPin size={18} /> {settings?.address || "Playbox Gaming Cafe"}</p><p><Clock3 size={18} /> {settings?.openingTime ?? "12:00"} to {settings?.closingTime ?? "23:00"}, {openDaysLabel(settings?.openDays)}</p><a href={`tel:${phone.replace(/[^+\d]/g, "")}`}><Phone size={18} /> {phone}</a><a className="button button-light" href="/book">Choose a time <ArrowUpRight size={17} /></a></div><div className="visit-graphic" aria-hidden="true">P<span>+</span></div></div></section>
       <footer className="wrap footer"><a className="brand-mark" href="/">{brandName}<span>+</span></a><span>{settings?.tagline || "Good games, better company."}</span><a href={canOpenConsole ? "/admin" : "/login"}>{canOpenConsole ? "Open crew console" : "Crew sign in"}</a></footer>
     </main>
   );

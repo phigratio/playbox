@@ -1,1 +1,80 @@
-.service-section{padding:0 0 76px}.service-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px}.service-item{display:grid;grid-template-columns:34px minmax(0,1fr) auto;align-items:start;gap:12px;min-height:144px;padding:17px 15px;background:#fff;border:1px solid var(--line);border-top:3px solid var(--citrus)}.service-number{color:#849092;font-family:'Barlow Condensed',sans-serif;font-size:16px}.service-copy p{margin:0 0 5px;color:var(--blue);font-size:9px;font-weight:700;text-transform:uppercase}.service-copy h3{margin:0;font-family:'Barlow Condensed',sans-serif;font-size:23px;line-height:1}.service-copy>span{display:block;max-width:190px;margin-top:8px;color:var(--muted);font-size:10px;line-height:1.45}.service-price{display:grid;justify-items:end;gap:3px}.service-price strong{font-family:'Barlow Condensed',sans-serif;font-size:20px;white-space:nowrap}.service-price>span{color:var(--muted);font-size:8px;white-space:nowrap}.service-price a{display:flex;align-items:center;gap:4px;margin-top:12px;color:var(--blue);font-size:10px;font-weight:700}@media(max-width:650px){.service-section{padding-bottom:54px}.service-item{min-height:120px}.service-copy>span{max-width:220px}}
+.service-section {
+  padding: 0 0 76px;
+}
+.service-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 8px;
+}
+.service-item {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  min-height: 144px;
+  padding: 17px 15px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--citrus);
+}
+.service-number {
+  color: #849092;
+  font-family: "Barlow Condensed", sans-serif;
+  font-size: 16px;
+}
+.service-copy p {
+  margin: 0 0 5px;
+  color: var(--blue);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.service-copy h3 {
+  margin: 0;
+  font-family: "Barlow Condensed", sans-serif;
+  font-size: 23px;
+  line-height: 1;
+}
+.service-copy > span {
+  display: block;
+  max-width: 190px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.service-price {
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+}
+.service-price strong {
+  font-family: "Barlow Condensed", sans-serif;
+  font-size: 20px;
+  white-space: nowrap;
+}
+.service-price > span {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.service-price a {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+  color: var(--blue);
+  font-size: 11px;
+  font-weight: 700;
+}
+@media (max-width: 650px) {
+  .service-section {
+    padding-bottom: 54px;
+  }
+  .service-item {
+    min-height: 120px;
+  }
+  .service-copy > span {
+    max-width: 220px;
+  }
+}

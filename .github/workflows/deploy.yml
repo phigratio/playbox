@@ -3,14 +3,18 @@ name: Playbox CI/CD
 on:
   push:
     branches: [main]
+  # Build and test every pull request into main (T-16); deployment only runs for pushes to main.
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: playbox-production
-  cancel-in-progress: false
+  # Pull requests get their own group (and newer pushes cancel older runs); deploys stay serialized.
+  group: ${{ github.event_name == 'pull_request' && format('playbox-pr-{0}', github.event.pull_request.number) || 'playbox-production' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -18,43 +22,85 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24.22.1"
           cache: npm
 
-      - name: Install Wasp 0.20.2
+      - name: Install Wasp 0.22.0
         run: |
-          npm install --global @wasp.sh/wasp-cli@0.20.2
+          npm install --global @wasp.sh/wasp-cli@0.22.0
           wasp version
+
+      # Deployment settings live in GitHub repository variables, not in the repo (S-17, T-26).
+      - name: Check deployment variables
+        if: github.event_name != 'pull_request'
+        env:
+          PLAYBOX_API_URL: ${{ vars.PLAYBOX_API_URL }}
+        run: |
+          if [ -z "$PLAYBOX_API_URL" ]; then
+            echo "::error::Set the repository variable PLAYBOX_API_URL (e.g. https://playbox.example.com) before deploying."
+            exit 1
+          fi
 
       - name: Build backend and frontend
         env:
-          REACT_APP_API_URL: ${{ vars.PLAYBOX_API_URL || 'https://playbox.72.62.247.199.nip.io' }}
+          # Pull requests are built but never deployed, so a placeholder origin is fine there.
+          REACT_APP_API_URL: ${{ vars.PLAYBOX_API_URL || 'https://playbox.invalid' }}
         run: npm run build
+
+      - name: Type-check and bundle the server (same step the Docker image runs)
+        run: cd .wasp/out/server && npm run bundle
 
       - name: Test booking, roles, service capacity, and billing APIs
         run: npm run test:api
 
+      - name: QA regression probes
+        run: node --experimental-strip-types scripts/qa-probes.mjs
+
+      - name: Dependency audit (fails on critical; full report below)
+        run: |
+          npm audit --audit-level=critical
+          npm audit || true
+
       - name: Package production bundle
-        run: tar -czf playbox-deploy.tar.gz .wasp/build docker-compose.yml Dockerfile.web .dockerignore deploy
+        if: github.event_name != 'pull_request'
+        run: tar -czf playbox-deploy.tar.gz --exclude=node_modules .wasp/out docker-compose.yml Dockerfile.web .dockerignore deploy
 
       - name: Upload bundle
-        uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: playbox-deploy
           path: playbox-deploy.tar.gz
           retention-days: 3
 
   deploy:
-    name: Deploy to astareo-vps-1
+    name: Deploy to VPS
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment: production
     steps:
+      - name: Check deployment variables
+        env:
+          HOST: ${{ vars.PLAYBOX_VPS_HOST }}
+          USER_NAME: ${{ vars.PLAYBOX_VPS_USER }}
+          WEB: ${{ vars.PLAYBOX_WEB_URL }}
+          API: ${{ vars.PLAYBOX_API_URL }}
+          APP_DIR: ${{ vars.PLAYBOX_APP_DIR }}
+        run: |
+          missing=""
+          [ -n "$HOST" ] || missing="$missing PLAYBOX_VPS_HOST"
+          [ -n "$USER_NAME" ] || missing="$missing PLAYBOX_VPS_USER"
+          [ -n "$WEB" ] || missing="$missing PLAYBOX_WEB_URL"
+          [ -n "$API" ] || missing="$missing PLAYBOX_API_URL"
+          [ -n "$APP_DIR" ] || missing="$missing PLAYBOX_APP_DIR"
+          if [ -n "$missing" ]; then echo "::error::Missing repository variables:$missing (Settings → Secrets and variables → Actions → Variables)"; exit 1; fi
+
       - name: Check deployment credential
         id: ssh-key
         env:
@@ -72,45 +118,49 @@ jobs:
 
       - name: Download bundle
         if: ${{ steps.ssh-key.outputs.ready == 'true' }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: playbox-deploy
 
       - name: Upload bundle to VPS
         if: ${{ steps.ssh-key.outputs.ready == 'true' }}
-        uses: appleboy/scp-action@v0.1.7
+        uses: appleboy/scp-action@917f8b81dfc1ccd331fef9e2d61bdc6c8be94634 # v0.1.7
         with:
-          host: ${{ vars.PLAYBOX_VPS_HOST || '72.62.247.199' }}
-          username: ${{ vars.PLAYBOX_VPS_USER || 'astareoadmin' }}
+          host: ${{ vars.PLAYBOX_VPS_HOST }}
+          username: ${{ vars.PLAYBOX_VPS_USER }}
           key: ${{ secrets.PLAYBOX_SSH_PRIVATE_KEY }}
           passphrase: ${{ secrets.PLAYBOX_SSH_PASSPHRASE }}
+          fingerprint: ${{ secrets.PLAYBOX_SSH_FINGERPRINT }}
           source: playbox-deploy.tar.gz
           target: /tmp
 
       - name: Deploy and seed database
         if: ${{ steps.ssh-key.outputs.ready == 'true' }}
-        uses: appleboy/ssh-action@v1.2.0
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
         env:
-          PLAYBOX_WEB_URL: ${{ vars.PLAYBOX_WEB_URL || 'https://playbox.72.62.247.199.nip.io' }}
-          PLAYBOX_API_URL: ${{ vars.PLAYBOX_API_URL || 'https://playbox.72.62.247.199.nip.io' }}
+          PLAYBOX_WEB_URL: ${{ vars.PLAYBOX_WEB_URL }}
+          PLAYBOX_API_URL: ${{ vars.PLAYBOX_API_URL }}
+          PLAYBOX_APP_DIR: ${{ vars.PLAYBOX_APP_DIR }}
         with:
-          host: ${{ vars.PLAYBOX_VPS_HOST || '72.62.247.199' }}
-          username: ${{ vars.PLAYBOX_VPS_USER || 'astareoadmin' }}
+          host: ${{ vars.PLAYBOX_VPS_HOST }}
+          username: ${{ vars.PLAYBOX_VPS_USER }}
           key: ${{ secrets.PLAYBOX_SSH_PRIVATE_KEY }}
           passphrase: ${{ secrets.PLAYBOX_SSH_PASSPHRASE }}
+          fingerprint: ${{ secrets.PLAYBOX_SSH_FINGERPRINT }}
           command_timeout: 30m
-          envs: PLAYBOX_WEB_URL,PLAYBOX_API_URL
+          envs: PLAYBOX_WEB_URL,PLAYBOX_API_URL,PLAYBOX_APP_DIR
           script: |
             set -eu
-            APP_DIR="$HOME/projects/muqtu/playbox"
+            APP_DIR="${PLAYBOX_APP_DIR:?Set the repository variable PLAYBOX_APP_DIR}"
             mkdir -p "$APP_DIR"
-            rm -rf "$APP_DIR/.wasp/build"
+            rm -rf "$APP_DIR/.wasp/build" "$APP_DIR/.wasp/out"
             tar -xzf /tmp/playbox-deploy.tar.gz -C "$APP_DIR"
             rm -f /tmp/playbox-deploy.tar.gz
 
             cd "$APP_DIR"
             if [ ! -f /srv/infra/nginx/sites-available/playbox ]; then
-              cp deploy/https-vhost.conf /srv/infra/nginx/sites-available/playbox
+              DOMAIN="$(printf '%s' "$PLAYBOX_WEB_URL" | sed -E 's#^https?://([^/:]+).*#\1#')"
+              sed "s/__PLAYBOX_DOMAIN__/$DOMAIN/g" deploy/https-vhost.conf > /srv/infra/nginx/sites-available/playbox
             fi
             ln -sfn /srv/infra/nginx/sites-available/playbox /srv/infra/nginx/sites-enabled/playbox
             if [ ! -f .env.production ]; then
@@ -152,6 +202,14 @@ jobs:
               chmod 600 .env.production
             fi
 
+            # Back up the live database before the new API starts and applies migrations. The deploy stops
+            # if the backup fails. Dumps stay on the VPS in ~/backups/playbox (see deploy/OPERATIONS.md).
+            if docker ps --format '{{.Names}}' | grep -qx playbox-db; then
+              sh deploy/backup.sh "$HOME/backups/playbox"
+            else
+              echo "No running playbox-db container (first deploy); nothing to back up."
+            fi
+
             docker compose --env-file .env.production up -d --build
 
             API_STATE=starting
@@ -166,5 +224,19 @@ jobs:
             fi
 
             docker compose --env-file .env.production exec -T -e WASP_DB_SEED_NAME=seedPlaybox api node -r dotenv/config bundle/dbSeed.js
+            # Demo accounts are created once; later deploys must not re-create or re-promote them.
+            sed -i "s|^PLAYBOX_SEED_USERS=true|PLAYBOX_SEED_USERS=false|" .env.production
+            if [ -f INITIAL_CREDENTIALS.txt ]; then
+              echo "::warning::INITIAL_CREDENTIALS.txt still exists on the VPS. Rotate the demo passwords and delete it."
+            fi
+
+            # Fail the deploy if any Playbox container port is published beyond localhost.
+            for container in playbox-web playbox-api playbox-db; do
+              if docker port "$container" 2>/dev/null | grep -Ev '127\.0\.0\.1:|\[::1\]:' | grep -q .; then
+                docker port "$container"
+                echo "::error::$container publishes a port on a public interface."
+                exit 1
+              fi
+            done
             curl -fsS http://127.0.0.1:8098/ >/dev/null
             docker compose --env-file .env.production ps
