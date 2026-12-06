@@ -252,3 +252,12 @@
 - **Floor & bills:** a guest who has played past their service's session length gets an amber row and an "Over by N min" badge next to the running bill. The panel header counts them ("1 active · 1 over time"). It's computed client-side from check-in time and the service duration, refreshed every 30 s with the running-bill clock. Billing is unchanged; overtime is charged under the billing policy (T-15).
 - Checked with a seeded visit checked in 83 minutes earlier on a 60-minute service (screenshot: "Over by 23 min").
 - **Not done:** Bangla localization (F-17).
+
+## T-24 (partial): closed dates and multi-session bookings (2026-12-06)
+- **Schema** (`migrations/20261207060000_closed_days`): `ClosedDay(date PK, note)`.
+- **`findSlot` / `getAvailableSlots`:** a closed date refuses bookings ("Playbox is closed on that day (Eid holiday)") and returns no slots with `closed` set. `sessions` (1–3) books back-to-back sessions: the length is the service duration × sessions, and **units and venue players are checked for the whole span** and against closing time. `durationMinutes` on the booking stores the real length. Re-confirming a booking re-checks it with its own stored length.
+- **`listClosedDays` / `addClosedDay` / `removeClosedDay`** (admin for changes): adding a date reports how many confirmed bookings already exist that day (shown as a warning; they aren't auto-cancelled). Audited as `settings.closedDay.add|remove`.
+- **UI:** the booking page and the phone-booking form have a **Length** select ("2 sessions · 120 min"); the booking page shows the closed message. Cafe setup → **Closed dates** panel (list, Re-open, add date and note).
+- **Fix:** `usesRealDb()` treated an `undefined` stub entity with no delegate mapping as the real Prisma client (`undefined === prisma[undefined]`). It now requires a known, defined delegate. That was harmless with real Wasp entities but sent a test stub to a real transaction.
+- **Tests:** probe Q35. e2e: close a date 85 days out, the booking page shows "closed", re-open it (36/36, twice). race, capacity, spam, and booking-list checks still pass.
+- **Not done:** overnight hours (closing after midnight).

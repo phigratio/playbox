@@ -10,11 +10,12 @@ const ENTITY_DELEGATES: Record<string, string> = {
   SnackOrder: "snackOrder",
   User: "user",
   AuditLog: "auditLog",
+  ClosedDay: "closedDay",
 };
 
 // True when the operation received Wasp's real Prisma delegates (as opposed to unit-test stubs).
 export function usesRealDb(context: any) {
-  return Object.entries(context.entities ?? {}).some(([name, delegate]) => delegate === (prisma as any)[ENTITY_DELEGATES[name]]);
+  return Object.entries(context.entities ?? {}).some(([name, delegate]) => Boolean(delegate) && name in ENTITY_DELEGATES && delegate === (prisma as any)[ENTITY_DELEGATES[name]]);
 }
 
 // In-process fallback, used only when the entities are not the real Prisma client (unit tests and probes).

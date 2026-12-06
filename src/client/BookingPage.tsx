@@ -19,6 +19,7 @@ export default function BookingPage() {
   const [partySize, setPartySize] = useState(2);
   const [serviceId, setServiceId] = useState(requestedServiceId ?? "default-ps5");
   const [units, setUnits] = useState(1);
+  const [sessions, setSessions] = useState(1);
   const [selectedTime, setSelectedTime] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -31,7 +32,7 @@ export default function BookingPage() {
   const { data: user } = useAuth();
   const services = cafe.data?.services ?? [];
   const selectedService = services.find((service: any) => service.id === serviceId) ?? services[0];
-  const availability = useQuery(getAvailableSlots, { date, partySize, serviceId, units });
+  const availability = useQuery(getAvailableSlots, { date, partySize, serviceId, units, sessions });
   const book = useAction(createBooking);
   const settings = cafe.data?.settings;
 
@@ -44,7 +45,7 @@ export default function BookingPage() {
     setNotice("");
     setReference("");
     try {
-      const result = await book({ name, phone, date, startTime: selectedTime, partySize, serviceId, units, ...(turnstileSiteKey ? { turnstileToken } : {}) });
+      const result = await book({ name, phone, date, startTime: selectedTime, partySize, serviceId, units, sessions, ...(turnstileSiteKey ? { turnstileToken } : {}) });
       setReference(result.id.slice(0, 8).toUpperCase());
       setNotice("You're on the list. We'll see you on the floor.");
       setSelectedTime("");
@@ -72,11 +73,11 @@ export default function BookingPage() {
               {Array.from({ length: Math.min(12, Number(settings?.capacity ?? 32)) }, (_, index) => <option value={index + 1} key={index + 1}>{index + 1} {index === 0 ? "player" : "players"}</option>)}
             </select></label>
           </div>
-          <div className="booking-fields units-field"><label>Equipment units<select value={units} onChange={(event) => { setUnits(Number(event.target.value)); setSelectedTime(""); }}>{Array.from({ length: Math.max(1, Math.min(8, Number(selectedService?.capacity ?? 1))) }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1} {index === 0 ? "unit" : "units"}</option>)}</select></label><p>{selectedService?.description || "Choose how many stations or tables your group needs."}</p></div>
+          <div className="booking-fields units-field"><label>Equipment units<select value={units} onChange={(event) => { setUnits(Number(event.target.value)); setSelectedTime(""); }}>{Array.from({ length: Math.max(1, Math.min(8, Number(selectedService?.capacity ?? 1))) }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1} {index === 0 ? "unit" : "units"}</option>)}</select></label><label>Length<select value={sessions} onChange={(event) => { setSessions(Number(event.target.value)); setSelectedTime(""); }}>{[1, 2, 3].map((count) => <option key={count} value={count}>{count === 1 ? "1 session" : `${count} sessions`} · {count * Number(selectedService?.durationMinutes ?? 60)} min</option>)}</select></label><p>{selectedService?.description || "Choose how many stations or tables your group needs."}</p></div>
           <div className="slot-section"><div className="slot-heading"><h3>Available slots</h3><span>{availability.data?.slots?.length ?? 0} open</span></div>
             {availability.isLoading ? <p className="empty-note">Checking the floor…</p> : availability.data?.slots?.length ? <div className="slot-grid">
               {availability.data.slots.map((slot: any) => <button className={`slot-button ${selectedTime === slot.startTime ? "selected" : ""}`} type="button" key={slot.startTime} onClick={() => setSelectedTime(slot.startTime)} aria-pressed={selectedTime === slot.startTime}>{slot.startTime}<small>{slot.spotsLeft} units open</small></button>)}
-            </div> : <p className="empty-note">No open slots on this date. Try another day or call us.</p>}
+            </div> : availability.data?.closed ? <p className="empty-note">Playbox is closed on this date{availability.data.closed !== "Closed" ? ` (${availability.data.closed})` : ""}. Please pick another day.</p> : <p className="empty-note">No open slots on this date. Try another day or call us.</p>}
           </div>
           <div className="form-heading customer-details-heading"><span>02</span><div><h2>Your details</h2><p>We’ll keep the spot under your name.</p></div></div>
           <div className="booking-fields">

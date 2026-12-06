@@ -416,3 +416,19 @@
   color: #7a4a0c;
   font-weight: 700;
 }
+
+/* Closed dates (T-24) */
+.closed-list {
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.closed-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}

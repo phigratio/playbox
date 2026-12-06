@@ -17,8 +17,8 @@ Compared against what the README advertises and what a gaming-cafe booking and P
 | F-11 | **Booking management views**: past bookings, date picker, search by name or phone, pagination | **Done (T-13)**; staff can also search by the customer's booking reference (part of F-06) | P2 |
 | F-12 | **Reports**: date range, CSV export, daily cash-up | **Done (T-22):** admin Reports tab: today, yesterday, 7 days, this month, or a custom range up to a year; net, collected, discount, and unpaid totals; cash-up by payment method; by service; by day; bill list; CSV export (formula-safe) and print | P2 |
 | F-13 | **Capacity coordination** between walk-ins, bookings, and venue player capacity | **Done (T-10, T-14)**: one model for service units and venue-wide players across bookings, walk-ins, and guests on the floor | P2 |
-| F-14 | **Variable booking length** (e.g. 2 hours of PS5) | Always the service's default duration | P3 |
-| F-15 | **Overnight hours, holidays, special closures** | Not supported | P3 |
+| F-14 | **Variable booking length** (e.g. 2 hours of PS5) | **Partly done (T-24):** online and phone bookings can be 1–3 back-to-back sessions, checked against capacity for the whole span. Not done: overnight opening hours (closing after midnight); the capacity model is keyed by cafe day | P3 |
+| F-15 | **Overnight hours, holidays, special closures** | **Done (T-24):** admin closed dates with a note (Cafe setup); the booking page says "closed (Eid holiday)"; the admin is warned about existing bookings on that day; audited | P3 |
 | F-16 | **Session timer and overtime alerts** on the floor view | **Done (T-15, T-27):** elapsed time and running bill on each guest, refreshed every 30 s; guests past their service's session length are highlighted ("Over by 23 min") and counted in the panel header | P3 |
 | F-17 | **Localization** (Bangla) and locale-aware number formats | `en-BD` hard-coded | P3 |
 | F-18 | **Automated tests**: integration against Postgres and browser E2E | Mocked smoke test only | P1 (engineering) |

@@ -13,6 +13,7 @@ export const slotQuerySchema = z.object({
   partySize: count.optional(),
   serviceId: id.optional(),
   units: z.number().min(1).max(500).optional(), // fractions are rejected with a specific message later
+  sessions: z.number().int().min(1).max(3).optional(),
 });
 
 export const bookingInputSchema = z.object({
@@ -23,6 +24,7 @@ export const bookingInputSchema = z.object({
   partySize: count,
   serviceId: id.optional(),
   units: count.optional(),
+  sessions: z.number().int().min(1).max(3).optional(),
   notes: z.string().max(5000).nullish(),
   turnstileToken: z.string().max(2048).optional(),
 });

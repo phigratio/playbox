@@ -192,7 +192,16 @@ const freeUnits = (occupants: Occupant[], serviceId: string, capacity: number, f
 const freePlayers = (occupants: Occupant[], capacity: number, from: number, to: number) => freeCapacity(occupants, capacity, from, to, "players");
 const VENUE_FULL = "The cafe is at its player limit for part of this time. Choose another slot or a smaller group.";
 
-async function findSlot(context: any, date: string, startTime: string, partySize: number, serviceId: string, units: number) {
+// Closed dates (T-24): returns the note (or "") when the cafe is closed that day, else null.
+async function closedNote(context: any, date: string): Promise<string | null> {
+  const closed = context.entities.ClosedDay ? await context.entities.ClosedDay.findUnique({ where: { date: dayFromKey(date) } }) : null;
+  return closed ? (closed.note ?? "") : null;
+}
+export const MAX_SESSIONS = 3;
+
+// `sessions` books 1–3 back-to-back sessions of the service (T-24); `lengthOverride` re-checks an existing
+// booking with the length it was made with.
+async function findSlot(context: any, date: string, startTime: string, partySize: number, serviceId: string, units: number, sessions = 1, lengthOverride?: number) {
   validateDateAndParty(date, partySize);
   const settings = await getSettings(context);
   if (partySize > Number(settings.capacity)) throw new HttpError(400, "This group is larger than the cafe's configured player limit.");
@@ -206,6 +215,10 @@ async function findSlot(context: any, date: string, startTime: string, partySize
   if (!String(settings.openDays).split(",").includes(dayKey)) {
     throw new HttpError(400, "Playbox is closed on that day.");
   }
+  const closed = await closedNote(context, date);
+  if (closed !== null) throw new HttpError(400, `Playbox is closed on that day${closed ? ` (${closed})` : ""}. Choose another date.`);
+  if (!Number.isInteger(sessions) || sessions < 1 || sessions > MAX_SESSIONS) throw new HttpError(400, `Choose 1 to ${MAX_SESSIONS} sessions.`);
+  const length = lengthOverride ?? Number(service.durationMinutes) * sessions;
 
   const [openHour, openMinute] = String(settings.openingTime).split(":").map(Number);
   const [closeHour, closeMinute] = String(settings.closingTime).split(":").map(Number);
@@ -213,7 +226,7 @@ async function findSlot(context: any, date: string, startTime: string, partySize
   const closeAt = closeHour * 60 + closeMinute;
   const requestedMinutes = parseClock(startTime);
   const step = Math.max(15, Number(settings.slotMinutes));
-  if (requestedMinutes === null || requestedMinutes < openAt || requestedMinutes + service.durationMinutes > closeAt || (requestedMinutes - openAt) % step !== 0) {
+  if (requestedMinutes === null || requestedMinutes < openAt || requestedMinutes + length > closeAt || (requestedMinutes - openAt) % step !== 0) {
     throw new HttpError(400, "That time is outside the available booking slots.");
   }
   if (date === dateKeyInZone(new Date(), settings.timeZone)) {
@@ -223,12 +236,12 @@ async function findSlot(context: any, date: string, startTime: string, partySize
   }
 
   const occupants = await loadDayOccupants(context, date, settings.timeZone);
-  const requestedEnd = requestedMinutes + service.durationMinutes;
+  const requestedEnd = requestedMinutes + length;
   if (freeUnits(occupants, service.id, service.capacity, requestedMinutes, requestedEnd) < units) {
     throw new HttpError(409, "That service is fully booked for part of this time. Choose another slot.");
   }
   if (freePlayers(occupants, Number(settings.capacity), requestedMinutes, requestedEnd) < partySize) throw new HttpError(409, VENUE_FULL);
-  return { settings, day, service };
+  return { settings, day, service, length };
 }
 
 // Optional Cloudflare Turnstile check for public bookings (S-04). Off unless TURNSTILE_SECRET_KEY is set;
@@ -261,6 +274,7 @@ async function createBookingRecord(args: any, context: any, source: "ONLINE" | "
   const partySize = Number(args.partySize);
   const serviceId = String(args.serviceId ?? "default-ps5");
   const units = Number(args.units ?? 1);
+  const sessions = Number(args.sessions ?? 1);
   const notes = args.notes ? String(args.notes).trim() : "";
   if (name.length < 2 || name.length > LIMITS.name || !isValidPhone(phone)) {
     throw new HttpError(400, "Enter a name and a valid phone number.");
@@ -272,7 +286,7 @@ async function createBookingRecord(args: any, context: any, source: "ONLINE" | "
   // Online bookings also lock the phone number so the per-phone cap can't be raced.
   const locks = source === "ONLINE" ? [bookingLockKey(serviceId, date), `playbox:phone:${key}`] : bookingLockKey(serviceId, date);
   return withExclusiveLock(context, locks, async (entities) => {
-    const { day, service, settings } = await findSlot({ ...context, entities }, date, startTime, partySize, serviceId, units);
+    const { day, service, settings, length } = await findSlot({ ...context, entities }, date, startTime, partySize, serviceId, units, sessions);
     if (source === "ONLINE") {
       const upcoming = await entities.Booking.count({
         where: { phoneKey: key, source: "ONLINE", status: "CONFIRMED", bookingDay: { gte: dayFromKey(dateKeyInZone(new Date(), settings.timeZone)) } },
@@ -287,7 +301,7 @@ async function createBookingRecord(args: any, context: any, source: "ONLINE" | "
         serviceName: service.name,
         serviceRate: service.price,
         billingUnit: service.billingUnit,
-        durationMinutes: service.durationMinutes,
+        durationMinutes: length,
         units,
         name,
         phone,
@@ -333,6 +347,8 @@ export const getAvailableSlots: GetAvailableSlots<SlotQuery, any> = async (rawAr
   const partySize = Math.max(1, Number(args?.partySize ?? 1));
   const serviceId = String(args?.serviceId ?? "default-ps5");
   const units = Math.max(1, Number(args?.units ?? 1));
+  const sessions = Number(args?.sessions ?? 1);
+  if (!Number.isInteger(sessions) || sessions < 1 || sessions > MAX_SESSIONS) throw new HttpError(400, `Choose 1 to ${MAX_SESSIONS} sessions.`);
   validateDateAndParty(date, partySize);
   if (!Number.isInteger(units)) throw new HttpError(400, "Choose a valid number of service units.");
   const settings = await getSettings(context);
@@ -342,6 +358,9 @@ export const getAvailableSlots: GetAvailableSlots<SlotQuery, any> = async (rawAr
   if (!isWithinBookingWindow(date, settings.timeZone) || !String(settings.openDays).split(",").includes(String(day.getUTCDay()))) {
     return { settings, service, slots: [] };
   }
+  const closed = await closedNote(context, date);
+  if (closed !== null) return { settings, service, slots: [], closed: closed || "Closed" };
+  const length = Number(service.durationMinutes) * sessions;
 
   const [openHour, openMinute] = String(settings.openingTime).split(":").map(Number);
   const [closeHour, closeMinute] = String(settings.closingTime).split(":").map(Number);
@@ -354,10 +373,10 @@ export const getAvailableSlots: GetAvailableSlots<SlotQuery, any> = async (rawAr
   const todayKey = dateKeyInZone(now, settings.timeZone);
   const nowMinutes = clockMinutesInZone(now, settings.timeZone);
   const slots: Array<{ startTime: string; spotsLeft: number }> = [];
-  for (let minute = openAt; minute + service.durationMinutes <= closeAt; minute += step) {
+  for (let minute = openAt; minute + length <= closeAt; minute += step) {
     if (date === todayKey && minute <= nowMinutes) continue;
-    const spotsLeft = freeUnits(occupants, service.id, service.capacity, minute, minute + service.durationMinutes);
-    if (spotsLeft >= units && freePlayers(occupants, Number(settings.capacity), minute, minute + service.durationMinutes) >= partySize) slots.push({ startTime: toClock(minute), spotsLeft });
+    const spotsLeft = freeUnits(occupants, service.id, service.capacity, minute, minute + length);
+    if (spotsLeft >= units && freePlayers(occupants, Number(settings.capacity), minute, minute + length) >= partySize) slots.push({ startTime: toClock(minute), spotsLeft });
   }
   return { settings, service, slots };
 };
@@ -784,7 +803,7 @@ export const updateBookingStatus = async (args: any, context: any) => {
     // Re-confirming takes the slot back, so it needs the same locked capacity check as a new booking.
     const date = new Date(booking.bookingDay).toISOString().slice(0, 10);
     return withExclusiveLock(context, bookingLockKey(booking.serviceId, date), async (entities) => {
-      await findSlot({ ...context, entities }, date, booking.startTime, booking.partySize, booking.serviceId, booking.units);
+      await findSlot({ ...context, entities }, date, booking.startTime, booking.partySize, booking.serviceId, booking.units, 1, booking.durationMinutes);
       const updated = await entities.Booking.update({ where: { id }, data: { status } });
       await audit(context, { action: "booking.confirm", entity: "Booking", entityId: id, summary: `Re-confirmed booking: ${booking.name}, ${booking.serviceName}, ${date} ${booking.startTime}` }, entities);
       return updated;
@@ -1110,4 +1129,35 @@ export const getReport = async (args: any, context: any) => {
       paymentMethod: visit.paymentMethod,
     })),
   };
+};
+
+// ---- Closed dates (T-24, F-15) -------------------------------------------------------------------------
+export const listClosedDays = async (_args: unknown, context: any) => {
+  requireStaff(context);
+  const settings = await getSettings(context);
+  const today = dayFromKey(dateKeyInZone(new Date(), settings.timeZone));
+  const days = await context.entities.ClosedDay.findMany({ where: { date: { gte: today } }, orderBy: { date: "asc" } });
+  return days.map((day: any) => ({ date: dayLabel(day.date), note: day.note ?? "" }));
+};
+
+export const addClosedDay = async (args: any, context: any) => {
+  requireAdmin(context);
+  const date = String(args?.date ?? "");
+  const note = String(args?.note ?? "").trim().slice(0, 80);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(dayFromKey(date).getTime())) throw new HttpError(400, "Choose a valid date.");
+  const day = dayFromKey(date);
+  await context.entities.ClosedDay.upsert({ where: { date: day }, create: { date: day, note: note || null }, update: { note: note || null } });
+  // Existing bookings are kept: staff decide whether to call and cancel them.
+  const affected = await context.entities.Booking.count({ where: { bookingDay: day, status: "CONFIRMED" } });
+  await audit(context, { action: "settings.closedDay.add", entity: "CafeSettings", entityId: date, summary: `Closed ${date}${note ? ` (${note})` : ""}${affected ? `; ${affected} existing booking(s) on that day` : ""}` });
+  return { date, note, affectedBookings: affected };
+};
+
+export const removeClosedDay = async (args: any, context: any) => {
+  requireAdmin(context);
+  const date = String(args?.date ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, "Choose a valid date.");
+  const removed = await context.entities.ClosedDay.deleteMany({ where: { date: dayFromKey(date) } });
+  if (removed.count) await audit(context, { action: "settings.closedDay.remove", entity: "CafeSettings", entityId: date, summary: `Re-opened ${date} for bookings` });
+  return { date, removed: removed.count };
 };

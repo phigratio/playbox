@@ -214,3 +214,10 @@ enum PaymentMethod {
   NAGAD
   OTHER
 }
+
+// Days the cafe is closed for bookings, e.g. public holidays (T-24, F-15).
+model ClosedDay {
+  date      DateTime @id @db.Date
+  note      String?
+  createdAt DateTime @default(now())
+}

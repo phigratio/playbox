@@ -12,6 +12,9 @@ import {
   getAdminOverview,
   getAvailableSlots,
   listBookings,
+  listClosedDays,
+  addClosedDay,
+  removeClosedDay,
   listTeam,
   markVisitPaid,
   saveCafeService,
@@ -51,7 +54,7 @@ export default function AdminDashboard() {
   const [tab, setTab] = useState("overview");
   const [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [settings, setSettings] = useState<any>(null);
-  const [phoneBooking, setPhoneBooking] = useState({ name: "", phone: "", date: todayKey(), startTime: "", partySize: 2, serviceId: "default-ps5", units: 1, notes: "" });
+  const [phoneBooking, setPhoneBooking] = useState({ name: "", phone: "", date: todayKey(), startTime: "", partySize: 2, serviceId: "default-ps5", units: 1, sessions: 1, notes: "" });
   const [walkIn, setWalkIn] = useState({ name: "", phone: "", partySize: 1, serviceId: "default-ps5", units: 1 });
   const [serviceDraft, setServiceDraft] = useState({ name: "", category: "Games", description: "", billingUnit: "HOURLY", price: "", durationMinutes: 60, capacity: 1 });
   const [snackDraft, setSnackDraft] = useState({ name: "", category: "Snacks", price: "" });
@@ -68,6 +71,7 @@ export default function AdminDashboard() {
     partySize: phoneBooking.partySize,
     serviceId: phoneBooking.serviceId,
     units: phoneBooking.units,
+    sessions: phoneBooking.sessions,
   });
 
   const addPhoneBooking = useAction(createPhoneBooking);
@@ -82,6 +86,10 @@ export default function AdminDashboard() {
   const changeRole = useAction(setUserRole);
   const cancelByPhone = useAction(cancelBookingsByPhone);
   const voidSnack = useAction(removeSnackCharge);
+  const closedDays = useQuery(listClosedDays, undefined, { enabled: isAdmin && tab === "setup" });
+  const closeDay = useAction(addClosedDay);
+  const reopenDay = useAction(removeClosedDay);
+  const [closedDraft, setClosedDraft] = useState({ date: "", note: "" });
   const discountBill = useAction(applyDiscount);
   // Per-bill payment method and the bill whose discount form is open (T-19).
   const [payMethods, setPayMethods] = useState<Record<string, string>>({});
@@ -274,6 +282,7 @@ export default function AdminDashboard() {
               <label>Service<select required value={phoneBooking.serviceId} onChange={(event) => setPhoneBooking({ ...phoneBooking, serviceId: event.target.value, units: 1, startTime: "" })}>{services.filter((service: any) => service.active).map((service: any) => <option value={service.id} key={service.id}>{service.name} · {money(service.price, currency)} {service.billingUnit === "HOURLY" ? "/ unit / hr" : "/ unit"}</option>)}</select></label>
               <div className="form-two"><label>Date<input type="date" min={todayKey(settings?.timeZone)} required value={phoneBooking.date} onChange={(event) => setPhoneBooking({ ...phoneBooking, date: event.target.value, startTime: "" })} /></label><label>Available time<select required value={phoneBooking.startTime} onChange={(event) => setPhoneBooking({ ...phoneBooking, startTime: event.target.value })}><option value="">Choose a slot</option>{(phoneSlots.data?.slots ?? []).map((slot: any) => <option value={slot.startTime} key={slot.startTime}>{slot.startTime} · {slot.spotsLeft} units open</option>)}</select></label></div>
               <div className="form-two"><label>Players<input type="number" min="1" max={settings?.capacity ?? 32} required value={phoneBooking.partySize} onChange={(event) => setPhoneBooking({ ...phoneBooking, partySize: Number(event.target.value) })} /></label><label>Service units<select value={phoneBooking.units} onChange={(event) => setPhoneBooking({ ...phoneBooking, units: Number(event.target.value), startTime: "" })}>{Array.from({ length: Math.max(1, Math.min(20, Number(phoneService?.capacity ?? 1))) }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}</select></label></div>
+              <label>Length<select value={phoneBooking.sessions} onChange={(event) => setPhoneBooking({ ...phoneBooking, sessions: Number(event.target.value), startTime: "" })}>{[1, 2, 3].map((count) => <option key={count} value={count}>{count === 1 ? "1 session" : `${count} sessions`} · {count * Number(phoneService?.durationMinutes ?? 60)} min</option>)}</select></label>
               <label>Notes<input maxLength={500} value={phoneBooking.notes} onChange={(event) => setPhoneBooking({ ...phoneBooking, notes: event.target.value })} placeholder="Optional" /></label>
               <button className="button button-primary" type="submit" disabled={busy}><Plus size={16} /> Add phone booking</button>
             </form>
@@ -341,6 +350,14 @@ export default function AdminDashboard() {
               <label>Currency code<input minLength={3} maxLength={3} pattern="[A-Za-z]{3}" required value={settings.currency} onChange={(event) => setSettings({ ...settings, currency: event.target.value.toUpperCase() })} /></label>
               <div className="form-two"><label>Phone number<input type="tel" maxLength={32} value={settings.phone} onChange={(event) => setSettings({ ...settings, phone: event.target.value })} /></label><label>Cafe timezone<input maxLength={64} required value={settings.timeZone} onChange={(event) => setSettings({ ...settings, timeZone: event.target.value })} placeholder="Asia/Dhaka" /></label></div>
               <button className="button button-primary" type="submit" disabled={busy}><Save size={16} /> Save cafe settings</button>
+            </form>
+          </section>
+
+          <section className="form-panel closed-days"><div className="panel-heading"><div><p className="eyebrow">Holidays and closures</p><h2>Closed dates</h2></div><CalendarDays size={19} /></div>
+            {(closedDays.data ?? []).length ? <ul className="closed-list">{closedDays.data!.map((day: any) => <li key={day.date}><span><strong>{bookingDayLabel(day.date)}</strong>{day.note ? ` · ${day.note}` : ""}</span><button type="button" className="text-action" disabled={busy} onClick={() => void run(reopenDay, { date: day.date }, `Bookings open again on ${day.date}.`)}>Re-open</button></li>)}</ul> : <p className="empty-note">No upcoming closed dates. Weekly closed days are set under Open days.</p>}
+            <form className="stack-form" onSubmit={(event) => { event.preventDefault(); if (busy) return; void (async () => { setNotice(null); setBusy(true); try { const result = await closeDay(closedDraft); setNotice({ text: result.affectedBookings ? `Closed ${result.date}. ${result.affectedBookings} booking(s) already exist on that day: call those guests and cancel them in Bookings.` : `Closed ${result.date} for bookings.`, tone: result.affectedBookings ? "error" : "success" }); setClosedDraft({ date: "", note: "" }); await closedDays.refetch(); } catch (caught) { setNotice({ text: caught instanceof Error ? caught.message : "Could not close that date.", tone: "error" }); } finally { setBusy(false); } })(); }}>
+              <div className="form-two"><label>Date<input type="date" required min={todayKey(settings?.timeZone)} value={closedDraft.date} onChange={(event) => setClosedDraft({ ...closedDraft, date: event.target.value })} /></label><label>Note<input maxLength={80} value={closedDraft.note} onChange={(event) => setClosedDraft({ ...closedDraft, note: event.target.value })} placeholder="e.g. Eid holiday" /></label></div>
+              <button className="button button-dark" type="submit" disabled={busy}>Close this date</button>
             </form>
           </section>
 

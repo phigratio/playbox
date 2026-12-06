@@ -255,6 +255,24 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     await page.waitForTimeout(800);
     const n = await notice(page); if (n.error) throw new Error(n.text);
   });
+  await check("setup: close a date, booking page says closed, re-open it (T-24)", async () => {
+    const closeDate = new Date(Date.now() + 6 * 3600e3 + 85 * 86400e3).toISOString().slice(0, 10);
+    await openTab(page, "Cafe setup");
+    const panel = page.locator(".closed-days");
+    await panel.locator("input[type=date]").fill(closeDate);
+    await panel.locator("input:not([type=date])").fill(`E2E holiday ${RUN}`);
+    await panel.getByRole("button", { name: "Close this date" }).click();
+    await page.waitForTimeout(800);
+    await panel.locator(".closed-list li", { hasText: `E2E holiday ${RUN}` }).waitFor({ timeout: 8000 });
+    await page.goto(`${BASE}/book`);
+    await page.fill('input[type="date"]', closeDate);
+    await page.locator("text=Playbox is closed on this date").waitFor({ timeout: 8000 });
+    await page.goto(`${BASE}/admin`);
+    await page.waitForSelector(".admin-nav button");
+    await openTab(page, "Cafe setup");
+    await page.locator(".closed-list li", { hasText: `E2E holiday ${RUN}` }).getByRole("button", { name: "Re-open" }).click();
+    await page.locator(".closed-list li", { hasText: `E2E holiday ${RUN}` }).waitFor({ state: "detached", timeout: 8000 });
+  });
   await check("team: create member shows one-time password", async () => {
     await openTab(page, "Team");
     await page.waitForSelector(".team-row");
