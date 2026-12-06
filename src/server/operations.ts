@@ -1031,3 +1031,83 @@ export const cancelBookingByReference = async (args: any, context: any) => {
   await audit(context, { action: "booking.cancel.self", entity: "Booking", entityId: booking.id, summary: `Guest cancelled by reference: ${booking.name}, ${booking.serviceName}, ${dayLabel(booking.bookingDay)} ${booking.startTime}` });
   return { reference: booking.id.slice(0, 8).toUpperCase(), status: "CANCELLED" };
 };
+
+// ---- Reports and cash-up (T-22, F-12) -----------------------------------------------------------------
+const REPORT_MAX_DAYS = 366;
+const REPORT_MAX_ROWS = 10_000;
+
+// Checked-out bills whose check-out falls on [from, to] in cafe time, with totals for the cash-up.
+export const getReport = async (args: any, context: any) => {
+  requireAdmin(context);
+  const settings = await getSettings(context);
+  const todayKey = dateKeyInZone(new Date(), settings.timeZone);
+  const from = String(args?.from || todayKey);
+  const to = String(args?.to || from);
+  if (![from, to].every((key) => /^\d{4}-\d{2}-\d{2}$/.test(key) && !Number.isNaN(dayFromKey(key).getTime()))) throw new HttpError(400, "Choose valid dates.");
+  if (to < from) throw new HttpError(400, "The end date must be on or after the start date.");
+  if ((dayFromKey(to).getTime() - dayFromKey(from).getTime()) / 864e5 >= REPORT_MAX_DAYS) throw new HttpError(400, "Choose a range of one year or less.");
+  // Query a day wider on both sides in UTC, then keep rows whose cafe-local check-out date is in range.
+  const after = dayFromKey(from); after.setUTCDate(after.getUTCDate() - 1);
+  const before = dayFromKey(to); before.setUTCDate(before.getUTCDate() + 2);
+  const rows = await context.entities.Visit.findMany({
+    where: { checkOutAt: { gte: after, lt: before } },
+    orderBy: { checkOutAt: "asc" },
+    include: { snackOrders: true },
+    take: REPORT_MAX_ROWS + 1,
+  });
+  if (rows.length > REPORT_MAX_ROWS) throw new HttpError(400, "That range has too many bills to show at once. Choose a shorter range.");
+  const visits = rows.map(presentVisit).filter((visit: any) => {
+    const key = dateKeyInZone(new Date(visit.checkOutAt), settings.timeZone);
+    return key >= from && key <= to;
+  });
+
+  const round = (value: number) => Math.round(value * 100) / 100;
+  const sum = (list: any[], pick: (visit: any) => number) => round(list.reduce((total, visit) => total + pick(visit), 0));
+  const paid = visits.filter((visit: any) => visit.payment === "PAID");
+  const unpaid = visits.filter((visit: any) => visit.payment !== "PAID");
+  const group = (key: (visit: any) => string) => {
+    const map = new Map<string, any[]>();
+    for (const visit of visits) map.set(key(visit), [...(map.get(key(visit)) ?? []), visit]);
+    return [...map.entries()].map(([name, list]) => ({ name, bills: list.length, total: sum(list, (v) => v.billTotal ?? 0), paid: sum(list.filter((v) => v.payment === "PAID"), (v) => v.billTotal ?? 0) }));
+  };
+
+  return {
+    from,
+    to,
+    currency: settings.currency,
+    timeZone: settings.timeZone,
+    totals: {
+      bills: visits.length,
+      gross: sum(visits, (v) => (v.serviceSubtotal ?? 0) + (v.snackSubtotal ?? 0)),
+      discounts: sum(visits, (v) => v.discountAmount ?? 0),
+      net: sum(visits, (v) => v.billTotal ?? 0),
+      services: sum(visits, (v) => v.serviceSubtotal ?? 0),
+      snacks: sum(visits, (v) => v.snackSubtotal ?? 0),
+      collected: sum(paid, (v) => v.billTotal ?? 0),
+      unpaid: sum(unpaid, (v) => v.billTotal ?? 0),
+      unpaidBills: unpaid.length,
+    },
+    // Cash-up: what should be in the drawer and in each wallet, from bills marked paid in the range.
+    byMethod: ["CASH", "CARD", "BKASH", "NAGAD", "OTHER"].map((method) => {
+      const list = paid.filter((visit: any) => (visit.paymentMethod ?? "CASH") === method);
+      return { method, bills: list.length, total: sum(list, (v) => v.billTotal ?? 0) };
+    }),
+    byService: group((visit) => visit.serviceName).sort((a, b) => b.total - a.total),
+    byDay: group((visit) => dateKeyInZone(new Date(visit.checkOutAt), settings.timeZone)).sort((a, b) => a.name.localeCompare(b.name)),
+    visits: visits.map((visit: any) => ({
+      id: visit.id,
+      reference: visit.id.slice(0, 8).toUpperCase(),
+      checkOutAt: visit.checkOutAt,
+      name: visit.name,
+      serviceName: visit.serviceName,
+      units: visit.units,
+      billedMinutes: visit.billedMinutes ?? (visit.billedHours != null ? visit.billedHours * 60 : null),
+      serviceSubtotal: visit.serviceSubtotal ?? 0,
+      snackSubtotal: visit.snackSubtotal ?? 0,
+      discountAmount: visit.discountAmount ?? 0,
+      billTotal: visit.billTotal ?? 0,
+      payment: visit.payment,
+      paymentMethod: visit.paymentMethod,
+    })),
+  };
+};

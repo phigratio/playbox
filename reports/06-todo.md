@@ -33,7 +33,7 @@ The order is risk first: production exposure, then revenue and integrity, then s
 - [x] **T-19** Void snack lines, discounts, payment method, receipts (F-08, F-09).
 - [x] **T-20** Customer accounts: link bookings, "My bookings", self-cancel (F-05).
 - [x] **T-21** Booking confirmation by email or SMS; lookup by reference (F-06).
-- [ ] **T-22** Reports: date range, CSV export, daily cash-up (F-12).
+- [x] **T-22** Reports: date range, CSV export, daily cash-up (F-12).
 - [ ] **T-23** Enforce the full CSP; self-host fonts and the hero image (S-08, S-19).
 - [ ] **T-24** Variable booking length, overnight hours, holidays (F-14, F-15).
 - [ ] **T-25** Accessibility pass (font sizes, contrast, focus order), split `AdminDashboard.tsx`, un-minify CSS (U10, U16).

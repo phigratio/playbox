@@ -219,6 +219,11 @@ action cancelBookingByReference {
   entities: [CafeSettings, Booking, AuditLog]
 }
 
+query getReport {
+  fn: import { getReport } from "@src/server/operations",
+  entities: [CafeSettings, Visit, SnackOrder]
+}
+
 action updateBookingStatus {
   fn: import { updateBookingStatus } from "@src/server/operations",
   entities: [CafeSettings, CafeService, Booking, Visit, AuditLog]

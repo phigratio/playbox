@@ -24,10 +24,11 @@ import {
   setUserDisabled,
   setUserRole,
 } from "wasp/client/operations";
-import { BarChart3, CalendarDays, Check, Clock3, Coffee, Gamepad2, History, KeyRound, LogOut, Plus, Save, Settings2, UserCog, UserRound, Users } from "lucide-react";
+import { BarChart3, CalendarDays, Check, Clock3, Coffee, FileSpreadsheet, Gamepad2, History, KeyRound, LogOut, Plus, Save, Settings2, UserCog, UserRound, Users } from "lucide-react";
 import "./Admin.css";
 import "./AdminMobile.css";
 import "./ServiceAdmin.css";
+import ReportsPanel from "./ReportsPanel";
 
 const tabs = [
   { key: "overview", label: "Overview", icon: BarChart3 },
@@ -35,6 +36,7 @@ const tabs = [
   { key: "floor", label: "Floor & bills", icon: Users },
   { key: "services", label: "Services & rates", icon: Gamepad2 },
   { key: "setup", label: "Cafe setup", icon: Settings2 },
+  { key: "reports", label: "Reports", icon: FileSpreadsheet },
   { key: "team", label: "Team", icon: UserCog },
   { key: "activity", label: "Activity", icon: History },
 ];
@@ -384,6 +386,8 @@ export default function AdminDashboard() {
             <form className="stack-form snack-form" onSubmit={(event) => submit(saveSnack, editingSnack ? "Menu item updated." : "Snack added to the menu.", stopSnackEdit)(event, { ...snackDraft, price: Number(snackDraft.price), ...(editingSnack ? { id: editingSnack.id, available: editingSnack.available } : { available: true }) })}><label>{editingSnack ? `Editing ${editingSnack.name}` : "New item"}<input required minLength={2} value={snackDraft.name} onChange={(event) => setSnackDraft({ ...snackDraft, name: event.target.value })} placeholder="e.g. Iced coffee" /></label><div className="form-two"><label>Category<input required value={snackDraft.category} onChange={(event) => setSnackDraft({ ...snackDraft, category: event.target.value })} /></label><label>Price<input type="number" min="0" step="1" required value={snackDraft.price} onChange={(event) => setSnackDraft({ ...snackDraft, price: event.target.value })} /></label></div><button className="button button-dark" type="submit" disabled={busy}>{editingSnack ? <><Save size={16} /> Save changes</> : <><Plus size={16} /> Add menu item</>}</button>{editingSnack && <button type="button" className="text-action" onClick={stopSnackEdit}>Cancel editing</button>}</form>
           </section>
         </div>}
+        {isAdmin && tab === "reports" && <ReportsPanel timeZone={settings?.timeZone ?? "Asia/Dhaka"} />}
+
         {isAdmin && tab === "activity" && <div className="admin-content">
           <section className="table-panel"><div className="panel-heading"><div><p className="eyebrow">Who did what</p><h2>Activity log</h2></div><select aria-label="Filter activity" className="activity-filter" value={activityFilter} onChange={(event) => { setActivityFilter(event.target.value); setActivityTake(50); }}>{activityFilters.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></div>
             {activity.isLoading ? <p className="empty-note">Loading activity…</p> : (activity.data?.entries ?? []).length ? <ol className="activity-list">{activity.data!.entries.map((entry: any) => <li key={entry.id} className={`activity-row activity-${String(entry.action).split(".")[0]}`}><time dateTime={new Date(entry.createdAt).toISOString()}>{activityTime(entry.createdAt, settings?.timeZone)}</time><div><strong>{entry.summary}</strong><small>{entry.actorEmail ?? "Customer (online)"}{entry.actorRole ? ` · ${String(entry.actorRole).toLowerCase()}` : ""} · {entry.action}</small></div></li>)}</ol> : <p className="empty-note">Nothing recorded yet for this filter.</p>}

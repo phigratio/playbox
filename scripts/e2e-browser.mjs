@@ -22,7 +22,7 @@ const check = async (msg, fn) => { try { const r = await fn(); log(r !== false, 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", headless: true });
 
 async function newPage(label, viewport = { width: 1366, height: 900 }) {
-  const ctx = await browser.newContext({ viewport, timezoneId: "Asia/Dhaka" });
+  const ctx = await browser.newContext({ viewport, timezoneId: "Asia/Dhaka", acceptDownloads: true });
   // Each context looks like a separate client to the per-IP rate limits (the server trusts X-Real-IP
   // from loopback). Only API requests get the header; third-party hosts would reject it in CORS.
   const clientIp = `203.0.113.${1 + Math.floor(Math.random() * 254)}`;
@@ -96,7 +96,7 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
 {
   const { ctx, page } = await newPage("admin");
   await check("admin login", () => login(page, env.PLAYBOX_SEED_ADMIN_EMAIL, env.PLAYBOX_SEED_ADMIN_PASSWORD));
-  await check("admin sees 7 tabs", async () => { await page.goto(`${BASE}/admin`); await page.waitForSelector(".admin-nav button"); const n = await page.locator(".admin-nav button").count(); if (n !== 7) throw new Error(`tabs=${n}`); });
+  await check("admin sees 8 tabs", async () => { await page.goto(`${BASE}/admin`); await page.waitForSelector(".admin-nav button"); const n = await page.locator(".admin-nav button").count(); if (n !== 8) throw new Error(`tabs=${n}`); });
   await check("overview renders metrics", async () => { await page.waitForSelector(".metric-strip"); await shot(page, "overview"); });
   await check("bookings: phone booking for tomorrow", async () => {
     await openTab(page, "Bookings");
@@ -270,6 +270,17 @@ async function openTab(page, label) { await page.getByRole("button", { name: lab
     await page.waitForTimeout(800);
     const teamText = await page.locator(".activity-list").innerText();
     if (teamText.includes(`E2E Walkin ${RUN}`)) throw new Error("filter did not apply");
+  });
+  await check("reports: today's cash-up includes this run's bKash bill; CSV export (T-22)", async () => {
+    await openTab(page, "Reports");
+    await page.waitForSelector(".report-metrics");
+    const methods = await page.locator(".report-grid").innerText();
+    if (!/bKash\s+\d+\s+BDT/.test(methods.replace(/\u00a0/g, " "))) throw new Error(`no bKash row: ${methods.slice(0, 200)}`);
+    if (!(await page.locator(".report-bills").innerText()).includes(`E2E Receipt ${RUN}`)) throw new Error("this run's bill missing");
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "CSV" }).click()]);
+    const csv = fs.readFileSync(await download.path(), "utf8");
+    if (!csv.includes('"checked_out","reference","guest"') || !csv.includes(`E2E Receipt ${RUN}`) || !csv.includes('"BKASH"')) throw new Error("CSV content wrong");
+    await shot(page, "reports");
   });
   await check("admin mobile layout renders nav", async () => { await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(300); await shot(page, "mobile"); });
   await check("admin: no unexpected console errors", async () => { const unexpected = page.consoleErrors.filter((e) => !/400 \(Bad Request\)|Enter a name and a valid phone/.test(e)); if (unexpected.length) throw new Error(unexpected.join(" | ")); });
