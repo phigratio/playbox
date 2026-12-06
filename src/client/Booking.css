@@ -10,7 +10,7 @@
 .units-field p {
   margin: 0 0 2px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.45;
 }
 @media (max-width: 650px) {

@@ -240,3 +240,10 @@
 - **Note:** the old values remain in git history, on `main`, and as evidence in these reports. If the repository is public, consider that information already exposed.
 - **U17:** `.nvmrc` (24), `package.json` `engines.node >=22.22.2` (Wasp 0.22's minimum), and README instructions for Wasp 0.22.0 and Node 24.
 - **U13:** removed the unused `src/client/LoginPage.tsx` (U14 was fixed in T-04).
+
+## T-25: accessibility and maintainability (2026-12-06)
+- **CSS** formatted with Prettier 3.3.3 (separate formatting-only commit). `Main.css` went from 31 minified lines to about 1,600 readable ones.
+- **Font sizes:** all 45 declarations of 8, 9, or 10 px raised to 11 px. Admin and mobile layouts checked by screenshot; e2e 35/35.
+- **Contrast** (WCAG AA, measured): `--muted` #69767a → #5c696d (4.34 → 5.25 on paper); eyebrow #667477 → #5c696d; menu index #869193 → #5f6b6e (2.99 → 5.08); text on the blue band #c3d0ff → #dbe3ff (4.38 → 5.22); the coral word in the booking heading uses `--coral-text` #b8512f (2.69 → 4.56). The logo "+" keeps the brand coral as decoration.
+- **Focus:** the visible focus outline now also covers `textarea`, `summary`, and `[tabindex]`.
+- **Split:** `src/client/admin/format.ts` (shared formatters), `admin/BookingTable.tsx` (with check-in and no-show timing), `admin/ActivityPanel.tsx` (owns its query and filter state). `AdminDashboard.tsx` is down from 447 to 369 lines.

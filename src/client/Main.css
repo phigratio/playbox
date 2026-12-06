@@ -11,7 +11,8 @@
   --coral: #e77855;
   --mint: #80b7a3;
   --line: #d8d9d2;
-  --muted: #69767a;
+  --muted: #5c696d;
+  --coral-text: #b8512f;
   --white: #fff;
 }
 * {
@@ -41,7 +42,10 @@ button {
 button:focus-visible,
 a:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
   outline: 3px solid #eea34d;
   outline-offset: 2px;
 }
@@ -117,7 +121,7 @@ select:focus-visible {
   align-items: center;
   gap: 9px;
   margin: 0 0 15px;
-  color: #667477;
+  color: #5c696d;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0;
@@ -208,7 +212,7 @@ select:focus-visible {
 .hero-facts span {
   margin-top: 3px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 .hero-art {
   position: relative;
@@ -260,7 +264,7 @@ select:focus-visible {
 .art-caption span {
   display: block;
   margin-bottom: 6px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
 }
 .art-caption strong {
@@ -282,7 +286,7 @@ select:focus-visible {
   justify-content: space-between;
   gap: 22px;
   white-space: nowrap;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0;
 }
@@ -325,7 +329,7 @@ select:focus-visible {
   border-bottom: 1px solid var(--line);
 }
 .menu-index {
-  color: #869193;
+  color: #5f6b6e;
   font-family: "Barlow Condensed", sans-serif;
   font-size: 18px;
 }
@@ -362,7 +366,7 @@ select:focus-visible {
   min-height: 276px;
 }
 .visit-content .eyebrow {
-  color: #c3d0ff;
+  color: #dbe3ff;
 }
 .visit-content h2 {
   font-size: 56px;
@@ -449,7 +453,8 @@ select:focus-visible {
   font-size: 72px;
 }
 .booking-intro h1 span {
-  color: var(--coral);
+  /* Darker than --coral so the word passes contrast as text (4.6:1); the logo "+" keeps the brand coral. */
+  color: var(--coral-text);
 }
 .booking-intro > p:not(.eyebrow) {
   max-width: 345px;
@@ -564,7 +569,7 @@ select:focus-visible {
 }
 .slot-heading span {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 .slot-grid {
   display: grid;
@@ -584,7 +589,7 @@ select:focus-visible {
 }
 .slot-button small {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 500;
 }
 .slot-button:hover,
@@ -624,7 +629,7 @@ select:focus-visible {
   margin: 12px 0 0;
   text-align: center;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 .admin-app {
   display: grid;
@@ -649,7 +654,7 @@ select:focus-visible {
 .sidebar-label {
   padding: 0 11px;
   color: #9ca9aa;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
 }
@@ -755,7 +760,7 @@ select:focus-visible {
 .metric-strip small {
   display: block;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 .metric-strip strong {
   display: block;
@@ -765,7 +770,7 @@ select:focus-visible {
   line-height: 1;
 }
 .metric-strip small {
-  font-size: 9px;
+  font-size: 11px;
 }
 .overview-grid {
   display: grid;
@@ -831,11 +836,11 @@ select:focus-visible {
   background: var(--coral);
 }
 .chart-column small {
-  font-size: 9px;
+  font-size: 11px;
   color: var(--muted);
 }
 .chart-column b {
-  font-size: 8px;
+  font-size: 11px;
   color: #59676b;
   font-weight: 600;
 }
@@ -848,7 +853,7 @@ select:focus-visible {
   font-size: 11px;
 }
 .rank-row strong {
-  font-size: 10px;
+  font-size: 11px;
   color: #526065;
 }
 .text-action,
@@ -857,7 +862,7 @@ select:focus-visible {
   border: 0;
   background: transparent;
   color: var(--blue);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
 }
 .cancel-action {
@@ -876,7 +881,7 @@ select:focus-visible {
   border-bottom: 1px solid var(--line);
   color: #7b8688;
   text-align: left;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
 }
 .booking-table td {
@@ -896,7 +901,7 @@ select:focus-visible {
 .booking-table td:nth-child(2) small {
   margin-top: 3px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 .source-tag,
 .booking-status {
@@ -904,7 +909,7 @@ select:focus-visible {
   padding: 4px 7px;
   background: #eef0eb;
   color: #59676b;
-  font-size: 9px;
+  font-size: 11px;
   text-transform: capitalize;
 }
 .booking-status.confirmed {
@@ -952,7 +957,7 @@ select:focus-visible {
   padding: 0 8px;
   background: #edf0ff;
   color: var(--blue);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
 }
 .visit-list {
@@ -1000,13 +1005,13 @@ select:focus-visible {
 .menu-admin-row small {
   margin-top: 4px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 .visit-snacks {
   display: grid;
   gap: 4px;
   color: #5d6b70;
-  font-size: 9px;
+  font-size: 11px;
 }
 .visit-actions {
   display: flex;
@@ -1017,7 +1022,7 @@ select:focus-visible {
   flex: 1;
   min-width: 0;
   min-height: 34px;
-  font-size: 10px;
+  font-size: 11px;
 }
 .icon-action {
   display: grid;
@@ -1075,7 +1080,7 @@ select:focus-visible {
   min-height: 34px;
   border: 1px solid var(--line);
   color: #657176;
-  font-size: 9px;
+  font-size: 11px;
   cursor: pointer;
 }
 .day-picker label.day-selected {
@@ -1105,7 +1110,7 @@ select:focus-visible {
   border: 1px solid var(--line);
   background: #f5f5f0;
   color: #6b7476;
-  font-size: 9px;
+  font-size: 11px;
 }
 .availability-toggle.available {
   border-color: #b9d8c5;
@@ -1263,7 +1268,7 @@ select:focus-visible {
     font-size: 19px;
   }
   .hero-facts span {
-    font-size: 9px;
+    font-size: 11px;
   }
   .hero-art,
   .hero-art img {
@@ -1293,7 +1298,7 @@ select:focus-visible {
     font-size: 40px;
   }
   .section-heading > p {
-    font-size: 10px;
+    font-size: 11px;
   }
   .visit-content {
     grid-template-columns: 1fr 1fr;
@@ -1383,7 +1388,7 @@ select:focus-visible {
     width: auto;
     min-height: 43px;
     padding: 0 10px;
-    font-size: 10px;
+    font-size: 11px;
   }
   .admin-nav button svg {
     width: 15px;
@@ -1397,12 +1402,12 @@ select:focus-visible {
     font-size: 26px;
   }
   .admin-topbar .eyebrow {
-    font-size: 9px;
+    font-size: 11px;
   }
   .admin-topbar .button {
     max-width: 128px;
     text-align: center;
-    font-size: 9px;
+    font-size: 11px;
   }
   .admin-content {
     gap: 12px;
@@ -1423,14 +1428,14 @@ select:focus-visible {
     border-bottom: 0;
   }
   .metric-strip span {
-    font-size: 9px;
+    font-size: 11px;
   }
   .metric-strip strong {
     margin: 7px 0 2px;
     font-size: 24px;
   }
   .metric-strip small {
-    font-size: 8px;
+    font-size: 11px;
   }
   .overview-grid,
   .split-content {
@@ -1478,7 +1483,7 @@ select:focus-visible {
     gap: 3px;
   }
   .day-picker label {
-    font-size: 8px;
+    font-size: 11px;
   }
   .admin-notice {
     top: 0;

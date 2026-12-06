@@ -16,7 +16,7 @@
   .public-nav nav > a:not(.nav-book) {
     display: inline-flex;
     padding: 8px 0;
-    font-size: 10px;
+    font-size: 11px;
   }
   .public-nav .nav-book {
     padding: 9px 10px;

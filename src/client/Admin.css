@@ -24,7 +24,7 @@
 }
 .setup-section-title span {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
 }
 @media (max-width: 650px) {
   .setup-section-title {
@@ -204,7 +204,7 @@
 .booking-table td:nth-child(3) small {
   margin-top: 3px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 /* Booking filters and pager (T-13) */

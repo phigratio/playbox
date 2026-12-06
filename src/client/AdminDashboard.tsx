@@ -11,7 +11,6 @@ import {
   createPhoneBooking,
   getAdminOverview,
   getAvailableSlots,
-  listAuditLog,
   listBookings,
   listTeam,
   markVisitPaid,
@@ -29,6 +28,9 @@ import "./Admin.css";
 import "./AdminMobile.css";
 import "./ServiceAdmin.css";
 import ReportsPanel from "./ReportsPanel";
+import ActivityPanel from "./admin/ActivityPanel";
+import BookingTable from "./admin/BookingTable";
+import { billableMinutes, billedAtLabel, bookingDayKey, bookingDayLabel, durationLabel, money, todayKey } from "./admin/format";
 
 const tabs = [
   { key: "overview", label: "Overview", icon: BarChart3 },
@@ -41,50 +43,6 @@ const tabs = [
   { key: "activity", label: "Activity", icon: History },
 ];
 
-const activityFilters = [
-  { key: "all", label: "Everything" },
-  { key: "bookings", label: "Bookings" },
-  { key: "floor", label: "Floor & bills" },
-  { key: "menu", label: "Services & menu" },
-  { key: "settings", label: "Cafe setup" },
-  { key: "team", label: "Team & sign-ins" },
-];
-
-const activityTime = (value: Date | string, timeZone = "Asia/Dhaka") => new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(value));
-
-const todayKey = (timeZone = "Asia/Dhaka") => {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
-  return `${parts.find((part) => part.type === "year")?.value}-${parts.find((part) => part.type === "month")?.value}-${parts.find((part) => part.type === "day")?.value}`;
-};
-
-const bookingDayKey = (value: Date | string) => {
-  const date = value instanceof Date ? value : new Date(value);
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
-  return `${parts.find((part) => part.type === "year")?.value}-${parts.find((part) => part.type === "month")?.value}-${parts.find((part) => part.type === "day")?.value}`;
-};
-
-const bookingDayLabel = (value: Date | string) => {
-  const date = value instanceof Date ? value : new Date(value);
-  return new Intl.DateTimeFormat("en", { day: "numeric", month: "short", timeZone: "UTC" }).format(date);
-};
-
-// "18:40" for today, "3 Dec 18:40" for older bills, so stale unpaid bills stand out.
-const billedAtLabel = (value: Date | string, timeZone = "Asia/Dhaka") => {
-  const date = value instanceof Date ? value : new Date(value);
-  const time = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(date);
-  const sameDay = new Intl.DateTimeFormat("en-CA", { timeZone }).format(date) === todayKey(timeZone);
-  return sameDay ? time : `${new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short" }).format(date)} ${time}`;
-};
-
-// Same rule as billableMinutes() on the server (T-15): grace on the overrun, then whole increments.
-const billableMinutes = (elapsed: number, grace = 0, increment = 60) => Math.max(1, Math.ceil(Math.max(0, elapsed - grace) / increment)) * increment;
-const durationLabel = (minutes: number) => (minutes % 60 ? `${Math.floor(minutes / 60) ? `${Math.floor(minutes / 60)} hr ` : ""}${minutes % 60} min` : `${minutes / 60} hr`);
-
-const money = (amount: number, currency = "BDT") => new Intl.NumberFormat("en-BD", {
-  style: "currency",
-  currency,
-  maximumFractionDigits: 0,
-}).format(amount);
 
 export default function AdminDashboard() {
   const { data: currentUser } = useAuth();
@@ -145,9 +103,6 @@ export default function AdminDashboard() {
   }, [bookingSearch]);
   const bookingList = useQuery(listBookings, { ...bookingFilter, search: debouncedSearch }, { enabled: tab === "bookings" });
   const setRange = (from: string, to: string) => setBookingFilter((current) => ({ ...current, from, to, page: 1 }));
-  const [activityFilter, setActivityFilter] = useState("all");
-  const [activityTake, setActivityTake] = useState(50);
-  const activity = useQuery(listAuditLog, { category: activityFilter, take: activityTake }, { enabled: isAdmin && tab === "activity" });
   const [memberDraft, setMemberDraft] = useState({ email: "", role: "STAFF" });
   // A one-time password is shown once, right after it is created, and never fetched again.
   const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
@@ -388,12 +343,7 @@ export default function AdminDashboard() {
         </div>}
         {isAdmin && tab === "reports" && <ReportsPanel timeZone={settings?.timeZone ?? "Asia/Dhaka"} />}
 
-        {isAdmin && tab === "activity" && <div className="admin-content">
-          <section className="table-panel"><div className="panel-heading"><div><p className="eyebrow">Who did what</p><h2>Activity log</h2></div><select aria-label="Filter activity" className="activity-filter" value={activityFilter} onChange={(event) => { setActivityFilter(event.target.value); setActivityTake(50); }}>{activityFilters.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></div>
-            {activity.isLoading ? <p className="empty-note">Loading activity…</p> : (activity.data?.entries ?? []).length ? <ol className="activity-list">{activity.data!.entries.map((entry: any) => <li key={entry.id} className={`activity-row activity-${String(entry.action).split(".")[0]}`}><time dateTime={new Date(entry.createdAt).toISOString()}>{activityTime(entry.createdAt, settings?.timeZone)}</time><div><strong>{entry.summary}</strong><small>{entry.actorEmail ?? "Customer (online)"}{entry.actorRole ? ` · ${String(entry.actorRole).toLowerCase()}` : ""} · {entry.action}</small></div></li>)}</ol> : <p className="empty-note">Nothing recorded yet for this filter.</p>}
-            {activity.data?.hasMore && <button className="text-action activity-more" onClick={() => setActivityTake(activityTake + 50)}>Show older <span>↓</span></button>}
-          </section>
-        </div>}
+        {isAdmin && tab === "activity" && <ActivityPanel timeZone={settings?.timeZone} />}
 
         {isAdmin && tab === "team" && <div className="admin-content split-content">
           <section className="table-panel"><div className="panel-heading"><div><p className="eyebrow">Who can sign in</p><h2>Team and accounts</h2></div><span className="count-pill">{(team.data ?? []).filter((user: any) => !user.disabled).length} active</span></div>
@@ -416,32 +366,4 @@ export default function AdminDashboard() {
       </section>
     </main>
   );
-}
-
-// What staff can do with a booking right now, in cafe time: check in only on the day from
-// checkInEarlyMinutes before the start (T-11), mark a no-show once the start has passed.
-function bookingTiming(booking: any, settings: any) {
-  const timeZone = settings?.timeZone ?? "Asia/Dhaka";
-  const today = todayKey(timeZone);
-  const day = bookingDayKey(booking.bookingDay);
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
-  const nowMinutes = Number(parts.find((part) => part.type === "hour")?.value) * 60 + Number(parts.find((part) => part.type === "minute")?.value);
-  const start = Number(booking.startTime.slice(0, 2)) * 60 + Number(booking.startTime.slice(3, 5));
-  const opensAt = start - Number(settings?.checkInEarlyMinutes ?? 30);
-  const started = day < today || (day === today && nowMinutes >= start);
-  return { canCheckIn: day === today && nowMinutes >= opensAt, started, opensAt: `${String(Math.floor(Math.max(0, opensAt) / 60)).padStart(2, "0")}:${String(Math.max(0, opensAt) % 60).padStart(2, "0")}`, isToday: day === today, isPast: day < today };
-}
-
-function BookingTable({ bookings, onCheckIn, onCancel, onNoShow, settings }: { bookings: any[]; onCheckIn: (id: string) => void; onCancel: (id: string) => void; onNoShow: (id: string) => void; settings: any }) {
-  if (!bookings.length) return <p className="empty-note">No reservations for this view.</p>;
-  return <div className="booking-table-wrap"><table className="booking-table"><thead><tr><th>Guest</th><th>When</th><th>Service</th><th>Players</th><th>Source</th><th>Status</th><th>Action</th></tr></thead><tbody>{bookings.map((booking) => {
-    const open = !booking.visit && booking.status === "CONFIRMED";
-    const timing = bookingTiming(booking, settings);
-    return <tr key={booking.id} className={timing.isPast && open ? "overdue" : ""}><td><strong>{booking.name}</strong><small>{booking.phone}</small></td><td>{bookingDayLabel(booking.bookingDay)}<small>{booking.startTime}{timing.isPast && open ? " · overdue" : ""}</small></td><td><strong>{booking.serviceName}</strong><small>{booking.units} {booking.units === 1 ? "unit" : "units"} · {booking.durationMinutes} min</small></td><td>{booking.partySize}</td><td><span className="source-tag">{booking.source === "PHONE" ? "Phone" : "Online"}</span></td><td><span className={`booking-status ${booking.status.toLowerCase()}`}>{booking.status.replace("_", " ").toLowerCase()}</span></td><td><div className="table-actions">
-      {open && timing.canCheckIn && <button className="text-action" onClick={() => onCheckIn(booking.id)}>Check in</button>}
-      {open && timing.isToday && !timing.canCheckIn && <span className="action-hint" title="Check-in opens shortly before the booking">From {timing.opensAt}</span>}
-      {open && timing.started && <button className="cancel-action" title="Guest didn't come: frees the unit" onClick={() => { if (window.confirm(`Mark ${booking.name} (${booking.startTime}) as a no-show?`)) onNoShow(booking.id); }}>No-show</button>}
-      {open && !timing.isPast && <button className="cancel-action" title="Cancel booking" onClick={() => onCancel(booking.id)}>Cancel</button>}
-    </div></td></tr>;
-  })}</tbody></table></div>;
 }
