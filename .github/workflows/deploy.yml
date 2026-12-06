@@ -152,6 +152,20 @@ jobs:
           script: |
             set -eu
             APP_DIR="${PLAYBOX_APP_DIR:?Set the repository variable PLAYBOX_APP_DIR}"
+            # GitHub passes the variable as plain text, so expand a leading ~/ or $HOME/ here.
+            case "$APP_DIR" in
+              "~/"*) APP_DIR="$HOME/${APP_DIR#"~/"}" ;;
+              '$HOME/'*) APP_DIR="$HOME/${APP_DIR#'$HOME/'}" ;;
+              /*) ;;
+              *) echo "::error::PLAYBOX_APP_DIR must be an absolute path, e.g. /home/<user>/projects/muqtu/playbox"; exit 1 ;;
+            esac
+            # Never start a second copy next to the running one: it would get new passwords and demo accounts.
+            RUNNING_DIR="$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' playbox-db 2>/dev/null || true)"
+            if [ -n "$RUNNING_DIR" ] && [ "$RUNNING_DIR" != "$APP_DIR" ]; then
+              echo "::error::The running app is in $RUNNING_DIR but PLAYBOX_APP_DIR points to $APP_DIR. Set PLAYBOX_APP_DIR to $RUNNING_DIR."
+              exit 1
+            fi
+            echo "Deploying to $APP_DIR"
             mkdir -p "$APP_DIR"
             rm -rf "$APP_DIR/.wasp/build" "$APP_DIR/.wasp/out"
             tar -xzf /tmp/playbox-deploy.tar.gz -C "$APP_DIR"
