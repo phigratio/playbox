@@ -22,10 +22,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.22.1"
           cache: npm
@@ -72,7 +72,7 @@ jobs:
 
       - name: Upload bundle
         if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playbox-deploy
           path: playbox-deploy.tar.gz
@@ -118,13 +118,13 @@ jobs:
 
       - name: Download bundle
         if: ${{ steps.ssh-key.outputs.ready == 'true' }}
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: playbox-deploy
 
       - name: Upload bundle to VPS
         if: ${{ steps.ssh-key.outputs.ready == 'true' }}
-        uses: appleboy/scp-action@917f8b81dfc1ccd331fef9e2d61bdc6c8be94634 # v0.1.7
+        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
         with:
           host: ${{ vars.PLAYBOX_VPS_HOST }}
           username: ${{ vars.PLAYBOX_VPS_USER }}
@@ -136,7 +136,7 @@ jobs:
 
       - name: Deploy and seed database
         if: ${{ steps.ssh-key.outputs.ready == 'true' }}
-        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         env:
           PLAYBOX_WEB_URL: ${{ vars.PLAYBOX_WEB_URL }}
           PLAYBOX_API_URL: ${{ vars.PLAYBOX_API_URL }}
